@@ -93,7 +93,7 @@ export function LoginSetupPage() {
                   key={member.id}
                   type="button"
                   onClick={() => handleEnter(member.id)}
-                  className="flex items-center gap-3 p-3.5 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] hover:border-[#0F766E] hover:bg-[#CCFBF1]/30 text-left transition-colors cursor-pointer"
+                  className="flex items-center gap-3 p-3.5 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] hover:border-[#0F766E] hover:bg-[#CCFBF1]/30 dark:hover:bg-teal-950/40 text-left transition-colors cursor-pointer"
                 >
                   <div className="w-9 h-9 rounded-full bg-[#CCFBF1] text-[#0F766E] flex items-center justify-center shrink-0">
                     <Icon className="w-4 h-4" />

@@ -124,7 +124,7 @@ export function SalesPage() {
           {filtered.map((inv) => (
             <div
               key={inv.id}
-              className="flex items-center border-t border-slate-100 p-3 text-sm hover:bg-teal-50/50"
+              className="flex items-center border-t border-slate-100 p-3 text-sm hover:bg-teal-50/50 dark:hover:bg-teal-950/40"
             >
               <Link
                 to={'/sales/' + encodeURIComponent(inv.id)}

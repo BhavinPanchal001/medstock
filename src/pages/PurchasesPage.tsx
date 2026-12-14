@@ -496,7 +496,7 @@ export function PurchasesPage() {
             <small className="pb-2 text-slate-500">Terms saved on this browser only</small>
           </div>
           {scan && (
-            <div className="space-y-3 rounded-xl border border-teal-100 bg-teal-50 p-3">
+            <div className="space-y-3 rounded-xl border border-teal-100 dark:border-teal-800/60 bg-teal-50 dark:bg-teal-950/30 p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="font-semibold">Scanned bill review</h3>
                 <div className="flex flex-wrap gap-2">
@@ -790,7 +790,7 @@ export function PurchasesPage() {
             )}
             {editingIndex !== null && !setup && (
               <div id="line-editor" className="scroll-mb-36">
-                <div className="space-y-3 rounded-xl border border-teal-200 bg-teal-50/30 p-3">
+                <div className="space-y-3 rounded-xl border border-teal-200 dark:border-teal-800/60 bg-teal-50/30 dark:bg-teal-950/30 p-3">
                   <div className="grid items-end gap-2 sm:grid-cols-[1fr_auto]">
                     <Input
                       label="Search medicines"
