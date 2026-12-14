@@ -120,6 +120,10 @@
   .bill-lines td {
     border: 0;
   }
+  .bill-lines td:first-child {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
   .bill-lines td:nth-child(4)::before {
     content: 'Disc. %';
     display: block;

@@ -423,7 +423,7 @@ export function BillingPage() {
 
                 return (
                   <tr key={line.batch.id + '-' + line.sectionCode}>
-                    <td>
+                    <td className="min-w-0 lg:max-w-52">
                       <strong className="block max-w-52 whitespace-normal">{line.medicine.brandName}</strong>
                       <button
                         className="block text-xs text-teal-700"
@@ -462,7 +462,7 @@ export function BillingPage() {
                             ),
                           );
                         }}
-                        className="h-10 sm:h-8 px-2 rounded-lg border border-[#E2E8F0] bg-white text-sm sm:text-xs w-full max-w-52"
+                        className="h-10 sm:h-8 px-2 rounded-lg border border-[#E2E8F0] bg-white text-sm sm:text-xs w-full max-w-full lg:max-w-52 min-w-0 truncate"
                       >
                         {opts.map((o, i) => (
                           <option

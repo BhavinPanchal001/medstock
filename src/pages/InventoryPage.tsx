@@ -1,7 +1,7 @@
 import { packs } from '@/utils/counter';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, FileSpreadsheet, Plus, Search } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, ChevronDown, FileSpreadsheet, Plus, Search } from 'lucide-react';
 import { Button, Card, EmptyState, ModalDialog, StatusBadge } from '@/components/ui/Primitives';
 import { MedicineForm } from '@/components/receiving/SetupForms';
 import { OpeningStockForm } from '@/components/receiving/OpeningStockForm';
@@ -11,6 +11,95 @@ import { usePharmacyStore } from '@/store/usePharmacyStore';
 import type { Medicine } from '@/types/pharmacy';
 import { formatExpiryDate } from '@/utils/formatters';
 import { medicineStockLink } from '@/utils/stockLinks';
+
+const STOCK_STATUS_OPTIONS = [
+  { value: 'all', label: 'All stock' },
+  { value: 'low', label: 'Low stock' },
+  { value: 'out', label: 'No sellable stock' },
+  { value: 'blocked', label: 'Has blocked stock' },
+] as const;
+
+function StockStatusDropdown({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (next: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const current =
+    STOCK_STATUS_OPTIONS.find((opt) => opt.value === value) ?? STOCK_STATUS_OPTIONS[0];
+
+  useEffect(() => {
+    if (!open) return;
+    const handlePointerDown = (event: PointerEvent) => {
+      if (!containerRef.current?.contains(event.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [open]);
+
+  return (
+    <div ref={containerRef} className="relative">
+      <button
+        type="button"
+        aria-label="Stock status"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        onClick={() => setOpen((prev) => !prev)}
+        className="h-11 sm:h-10 w-full min-[420px]:w-auto min-w-[168px] inline-flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 text-base sm:text-sm font-medium text-slate-700 shadow-xs transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600/25 focus-visible:border-teal-600 cursor-pointer"
+      >
+        <span className="truncate">{current.label}</span>
+        <ChevronDown
+          className={`size-4 shrink-0 text-slate-400 transition-transform duration-150 ${
+            open ? 'rotate-180' : ''
+          }`}
+        />
+      </button>
+      {open && (
+        <div
+          role="listbox"
+          aria-label="Stock status"
+          className="absolute right-0 min-[420px]:left-0 min-[420px]:right-auto mt-1.5 w-full min-w-[200px] rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg z-30"
+        >
+          {STOCK_STATUS_OPTIONS.map((opt) => {
+            const selected = opt.value === current.value;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                role="option"
+                aria-selected={selected}
+                onClick={() => {
+                  onChange(opt.value);
+                  setOpen(false);
+                }}
+                className={`w-full flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-sm transition-colors cursor-pointer ${
+                  selected
+                    ? 'bg-teal-50 text-teal-800 font-semibold'
+                    : 'text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                <span>{opt.label}</span>
+                {selected && <Check className="size-4 shrink-0 text-teal-700" />}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export function InventoryPage() {
   const snapshot = usePharmacyStore((state) => state.snapshot);
@@ -110,17 +199,10 @@ export function InventoryPage() {
                 onChange={(event) => updateFilter('q', event.target.value)}
               />
             </label>
-            <select
-              aria-label="Stock status"
+            <StockStatusDropdown
               value={filter}
-              onChange={(event) => updateFilter('status', event.target.value)}
-              className="h-11 sm:h-10 rounded-lg border border-slate-200 bg-white px-3 text-base sm:text-sm"
-            >
-              <option value="all">All stock</option>
-              <option value="low">Low stock</option>
-              <option value="out">No sellable stock</option>
-              <option value="blocked">Has blocked stock</option>
-            </select>
+              onChange={(next) => updateFilter('status', next)}
+            />
           </div>
           <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 text-sm font-semibold text-teal-700">
             <Link className="hover:underline py-2 sm:py-0" to="/expiry">
