@@ -1,0 +1,128 @@
+@import 'tailwindcss';
+
+@theme {
+  --color-primary: #0f766e;
+  --color-primary-light: #ccfbf1;
+  --color-accent: #14b8a6;
+  --color-background: #f5f7fa;
+  --color-surface: #ffffff;
+  --color-surface-alt: #f8fafc;
+  --color-ink: #172b36;
+  --color-muted: #64748b;
+  --color-border: #e2e8f0;
+  --color-danger: #dc2626;
+  --color-danger-bg: #fef2f2;
+  --color-warning: #d97706;
+  --color-warning-bg: #fffbeb;
+  --color-success: #15803d;
+  --color-success-bg: #f0fdf4;
+  --color-info: #0369a1;
+  --color-info-bg: #f0f9ff;
+}
+
+@layer base {
+  html,
+  body {
+    overflow-x: clip;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    font-family:
+      Inter,
+      -apple-system,
+      BlinkMacSystemFont,
+      'Segoe UI',
+      Roboto,
+      sans-serif;
+    background-color: #f5f7fa;
+    color: #172b36;
+    font-size: 15px;
+    line-height: 1.5;
+  }
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  .print-only {
+    display: block !important;
+  }
+}
+
+@layer components {
+  .counter-input {
+    @apply min-w-0 rounded-lg border border-slate-200 bg-white px-2 py-2 text-sm focus:outline-teal-700;
+  }
+  .counter-grid {
+    @apply w-full whitespace-nowrap text-left text-sm tabular-nums;
+  }
+  .counter-grid th {
+    @apply bg-slate-50 text-xs font-semibold text-slate-600;
+  }
+  .counter-grid :is(th, td) {
+    @apply px-3 py-2 border-b border-slate-100;
+  }
+  .counter-grid tbody tr:hover {
+    @apply bg-teal-50/50;
+  }
+  .counter-grid small {
+    @apply block text-xs text-slate-500;
+  }
+}
+#counter-receipt {
+  display: none;
+}
+@media print {
+  body:has(#counter-receipt) > :not(#counter-receipt) {
+    display: none !important;
+  }
+  #counter-receipt {
+    display: block;
+    color: black;
+    background: white;
+    font: 12px/1.5 sans-serif;
+  }
+  #counter-receipt h3 {
+    font-weight: bold;
+    margin-top: 10px;
+  }
+}
+
+.bill-lines :is(td, th) {
+  padding: 0.5rem 0.4rem;
+}
+@media (max-width: 1023px) {
+  .bill-lines,
+  .bill-lines tbody {
+    display: block;
+  }
+  .bill-lines thead {
+    display: none;
+  }
+  .bill-lines tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.5rem;
+    border-bottom: 1px solid #e2e8f0;
+  }
+  .bill-lines td {
+    border: 0;
+  }
+  .bill-lines td:nth-child(4)::before {
+    content: 'Disc. %';
+    display: block;
+    font-size: 0.75rem;
+  }
+}

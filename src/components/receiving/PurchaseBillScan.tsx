@@ -1,0 +1,205 @@
+import { useEffect, useRef, useState } from 'react';
+import { RotateCcw, RotateCw } from 'lucide-react';
+import { Button, Input } from '@/components/ui/Primitives';
+import { readBillImage, recognizeBill, recognizeBillTable, straightenBill, type ImagePoint } from '@/services/purchaseBillImage';
+import type { PurchaseTableLayout } from '@/services/purchaseBillTable';
+import { parsePurchaseBillText, type ScannedPurchaseBill } from '@/services/purchaseBillText';
+
+const cornerNames = ['top left', 'top right', 'bottom right', 'bottom left'];
+
+export function PurchaseBillScan({ onReview }: { onReview: (bill: ScannedPurchaseBill, photo: string) => void }) {
+  const [photo, setPhoto] = useState<File | null>(null);
+  const [rotation, setRotation] = useState(0);
+  const [corners, setCorners] = useState<ImagePoint[]>([]);
+  const [source, setSource] = useState<HTMLCanvasElement | null>(null);
+  const [text, setText] = useState('');
+  const [recognizedBill, setRecognizedBill] = useState<ScannedPurchaseBill | null>(null);
+  const [geminiReviewPhoto, setGeminiReviewPhoto] = useState('');
+  const [geminiUpload, setGeminiUpload] = useState<{ photo: Blob; preview: string } | null>(null);
+  const [scanMode, setScanMode] = useState<PurchaseTableLayout | 'gemini' | ''>('');
+  const [tableRowCount, setTableRowCount] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const preview = useRef<HTMLCanvasElement>(null);
+  const extracted = recognizedBill ?? (text ? parsePurchaseBillText(text) : null);
+  const useGemini = scanMode === 'gemini';
+  const tableLayout = scanMode === 'parita' || scanMode === 'deep' ? scanMode : '';
+  const rowCount = Number(tableRowCount);
+  const validRowCount = Number.isInteger(rowCount) && rowCount >= 1 && rowCount <= 80;
+
+  useEffect(() => {
+    if (!photo) return;
+    let active = true;
+    readBillImage(photo, rotation).then((canvas) => {
+      if (!active) return;
+      setSource(canvas);
+      if (preview.current) {
+        preview.current.width = canvas.width;
+        preview.current.height = canvas.height;
+        preview.current.getContext('2d')?.drawImage(canvas, 0, 0);
+      }
+    }).catch(() => { if (active) setError('This photo could not be opened. Choose a JPEG or PNG image.'); });
+    return () => { active = false; };
+  }, [photo, rotation]);
+
+  function rotate(amount: number) {
+    setGeminiUpload(null);
+    setCorners([]);
+    setSource(null);
+    setText('');
+    setRecognizedBill(null);
+    setRotation((current) => (current + amount + 360) % 360);
+  }
+
+  async function scan() {
+    if (!source) return;
+    setBusy(true);
+    setError('');
+    try {
+      if (useGemini && photo) {
+        setRecognizedBill(null);
+        setText('');
+        if (!geminiUpload) {
+          const view = straightenBill(source, corners);
+          const upload = await new Promise<Blob | null>((resolve) => view.toBlob(resolve, 'image/jpeg', .96));
+          if (!upload) throw new Error('The selected bill area could not be prepared.');
+          setGeminiUpload({ photo: upload, preview: view.toDataURL('image/jpeg', .85) });
+          return;
+        }
+        const result = await fetch('/api/purchase-bill/gemini', { method: 'POST', body: geminiUpload.photo });
+        const bill = await result.json() as ScannedPurchaseBill & { error?: string };
+        if (!result.ok || !Array.isArray(bill.lines)) throw new Error(bill.error ?? 'Gemini scan failed.');
+        setRecognizedBill(bill);
+        setGeminiReviewPhoto(geminiUpload.preview);
+        return;
+      }
+      if (tableLayout) {
+        const lines = await recognizeBillTable(source, corners, tableLayout, rowCount);
+        if (!lines.some((line) => line.description && (line.batch || line.rate || line.expiry))) {
+          setError('The table could not be read. Check the supplier layout and corners, then try again.');
+          return;
+        }
+        const header = extracted ?? parsePurchaseBillText('');
+        const supplier = tableLayout === 'parita' ? 'Parita Distributors' : 'Deep Distributors';
+        setRecognizedBill({ ...header, supplier, lines });
+        return;
+      }
+      const recognized = await recognizeBill(straightenBill(source, corners), corners.length === 0,
+        photo && !corners.length ? () => readBillImage(photo, rotation, 4000) : undefined);
+      if (!recognized.text.trim()) setError('No text was detected. Try a closer photo with the full bill in view.');
+      if (recognized.rotation) setRotation((current) => (current + recognized.rotation + 360) % 360);
+      setRecognizedBill(recognized.bill);
+      setText(recognized.text);
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : 'The scan could not run. Try another photo.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      <Input label="Invoice photo" type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={(event) => {
+        setPhoto(event.target.files?.[0] ?? null);
+        setRotation(0);
+        setCorners([]);
+        setSource(null);
+        setText('');
+        setRecognizedBill(null);
+        setGeminiReviewPhoto('');
+        setGeminiUpload(null);
+        setError('');
+      }} />
+      {photo && (
+        <div className="space-y-2">
+          <div className="grid gap-2 sm:grid-cols-2">
+            <label className="space-y-1 text-sm font-medium text-slate-600">
+              <span>Scan mode</span>
+              <select className="w-full rounded-lg border border-slate-200 bg-white p-2" value={scanMode}
+                disabled={busy} onChange={(event) => {
+                  const next = event.target.value as typeof scanMode;
+                  setScanMode(next);
+                  setCorners([]);
+                  setGeminiUpload(null);
+                  if (useGemini || next === 'gemini') {
+                    setRecognizedBill(null);
+                    setGeminiReviewPhoto('');
+                    setText('');
+                  }
+                  setError('');
+                }}>
+                <option value="">Full bill (automatic)</option>
+                {import.meta.env.DEV && <option value="gemini">Gemini Hydrogen (cloud scan)</option>}
+                <option value="parita">Parita Distributors table</option>
+                <option value="deep">Deep Distributors table</option>
+              </select>
+            </label>
+            {tableLayout && <Input label="Printed medicine rows" type="number" min="1" max="80" step="1" disabled={busy}
+              value={tableRowCount} onChange={(event) => setTableRowCount(event.target.value)} />}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => rotate(-90)}><RotateCcw className="size-4" /> Rotate left</Button>
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => rotate(90)}><RotateCw className="size-4" /> Rotate right</Button>
+            <Button size="sm" variant="outline" disabled={busy || !corners.length} onClick={() => {
+              setCorners([]);
+              setGeminiUpload(null);
+            }}>Clear corners</Button>
+          </div>
+          <p className="text-sm text-slate-600">{useGemini
+            ? 'Use a redacted photo or mark the four corners of the product table clockwise from the top left. Gemini receives only the selected area when you mark corners.'
+            : tableLayout
+            ? 'Mark the four corners around the medicine rows clockwise from the top left. Include every column and any bonus rows. Leave out the column headings and totals.'
+            : 'The scanner can rotate the photo and straighten the text. If the bill fills only part of the photo, mark its four corners clockwise.'}
+            {' '}{corners.length > 0 && (corners.length < 4 ? `Next corner: ${cornerNames[corners.length]}.` : 'Four corners selected.')}
+          </p>
+          <div className="relative mx-auto w-fit max-w-full overflow-hidden rounded-lg border border-slate-200">
+            <canvas ref={preview} aria-label="Invoice photo preview" className="block max-h-[50vh] max-w-full cursor-crosshair object-contain"
+              onClick={(event) => {
+                if (busy || !source || corners.length === 4) return;
+                const bounds = event.currentTarget.getBoundingClientRect();
+                setGeminiUpload(null);
+                setCorners((current) => [...current, { x: (event.clientX - bounds.left) / bounds.width, y: (event.clientY - bounds.top) / bounds.height }]);
+              }} />
+            {corners.map(({ x, y }, index) => (
+              <span key={index} aria-hidden="true" className="pointer-events-none absolute size-4 -translate-x-1/2 -translate-y-1/2 rounded-full bg-teal-600 text-center text-xs text-white"
+                style={{ left: `${x * 100}%`, top: `${y * 100}%` }}>{index + 1}</span>
+            ))}
+          </div>
+          {useGemini && geminiUpload && (
+            <figure className="space-y-2">
+              <figcaption className="text-sm font-medium text-slate-700">Photo to be sent to Google</figcaption>
+              <img src={geminiUpload.preview} alt="Selected Gemini upload" className="max-h-[40vh] w-full rounded-lg border object-contain" />
+              <p className="text-sm text-slate-600">Check that contact, tax registration and bank details are hidden before sending.</p>
+            </figure>
+          )}
+          <Button onClick={scan} disabled={busy || !source || (tableLayout ? !validRowCount || corners.length !== 4 : corners.length > 0 && corners.length < 4)}>
+            {busy ? 'Reading photo…' : useGemini ? geminiUpload ? 'Send redacted photo to Gemini' : 'Preview Gemini upload' : tableLayout ? 'Read medicine table' : text ? 'Read bill again' : 'Read bill'}
+          </Button>
+        </div>
+      )}
+      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+      {(text || extracted) && (
+        <div className="space-y-2">
+          <p role="status" className={extracted?.lines.length ? 'text-sm text-slate-700' : 'text-sm text-red-700'}>
+            {extracted?.lines.length
+              ? `${extracted.lines.length} candidate medicine lines found. Check them against the bill.`
+              : 'No medicine lines could be read. Mark the bill corners or try a closer photo, then read it again.'}
+          </p>
+          {!useGemini && !tableLayout && extracted?.lines.some((line) => !line.rate || !line.mrp || !line.expiry || !line.batch) &&
+            <p className="text-sm text-slate-700">For missing line details, choose the supplier’s table under Scan mode and scan the medicine rows.</p>}
+          {text && !tableLayout && <>
+            <label className="block text-sm font-semibold" htmlFor="purchase-scan-text">Recognized text</label>
+            <textarea id="purchase-scan-text" rows={6} value={text} onChange={(event) => {
+              setRecognizedBill(null);
+              setText(event.target.value);
+            }}
+              className="w-full rounded-lg border border-slate-200 p-2 font-mono text-xs" />
+          </>}
+          <Button onClick={() => {
+            if (extracted?.lines.length) onReview(extracted, useGemini ? geminiReviewPhoto : source?.toDataURL('image/jpeg', 0.72) ?? '');
+          }} disabled={busy || !extracted?.lines.length}>Review extracted fields</Button>
+        </div>
+      )}
+    </div>
+  );
+}

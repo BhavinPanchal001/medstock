@@ -1,0 +1,269 @@
+import { useEffect, useRef, useState } from 'react';
+import type { FormEvent } from 'react';
+import { ArrowLeft, RotateCcw } from 'lucide-react';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
+import { toast } from 'sonner';
+import { Button, Card, Input, SectionHeader, StatusBadge } from '@/components/ui/Primitives';
+import { REVIEW_SECTION } from '@/services/pharmacySelectors';
+import { usePharmacyStore } from '@/store/usePharmacyStore';
+import type { PurchaseInvoice, SaleInvoice, StockMovement } from '@/types/pharmacy';
+import { formatDate, formatDateTime } from '@/utils/formatters';
+import { medicineStockLink } from '@/utils/stockLinks';
+
+const linkClass = 'text-sm font-semibold text-teal-700 hover:underline';
+
+type ReturnInvoice = SaleInvoice | PurchaseInvoice;
+
+function partyName(invoice: ReturnInvoice) {
+  return 'customerName' in invoice ? invoice.customerName : invoice.supplierName;
+}
+
+function invoiceDate(invoice: ReturnInvoice) {
+  return 'createdAt' in invoice ? formatDateTime(invoice.createdAt) : formatDate(invoice.invoiceDate);
+}
+
+function InvoiceReturn({ type }: { type: 'sales' | 'purchases' }) {
+  const basePath = `/${type}`;
+  const [params, setParams] = useSearchParams();
+  const snapshot = usePharmacyStore((state) => state.snapshot);
+  const returnSale = usePharmacyStore((state) => state.returnSaleInvoice);
+  const returnPurchase = usePharmacyStore((state) => state.returnPurchaseInvoice);
+  const [query, setQuery] = useState('');
+  const isSale = type === 'sales';
+  const title = isSale ? 'Sales Returns' : 'Purchase Returns';
+  const returnType = isSale ? 'saleReturn' : 'purchaseReturn';
+  const stockEffect = isSale
+    ? `All quantities go to review shelf ${REVIEW_SECTION} for inspection before resale.`
+    : 'All quantities, including free packs, must be available at their original receiving shelves.';
+  const invoices: ReturnInvoice[] = snapshot[type];
+  const invoice = invoices.find((item) => item.id === params.get('invoice'));
+  const search = query.trim().toLowerCase();
+  const available = invoices.filter((item) => !item.isReturned && (
+    item.invoiceNumber.toLowerCase().includes(search) || partyName(item).toLowerCase().includes(search)
+  ));
+
+  // A reference-only movement can be linked when its invoice number is unambiguous.
+  const invoiceNumberCounts = new Map<string, number>();
+  for (const item of invoices) {
+    invoiceNumberCounts.set(item.invoiceNumber, (invoiceNumberCounts.get(item.invoiceNumber) ?? 0) + 1);
+  }
+  const movementsByInvoice = new Map<string, StockMovement[]>();
+  const legacyInvoices = new Map(invoices.filter((item) =>
+    item.isReturned && invoiceNumberCounts.get(item.invoiceNumber) === 1,
+  ).map((item) => [item.invoiceNumber, item]));
+  for (const movement of snapshot.movements) {
+    if (movement.type !== returnType) continue;
+    let invoiceId = movement.invoiceId;
+    if (!invoiceId) {
+      const legacyInvoice = legacyInvoices.get(movement.referenceId);
+      if (!legacyInvoice?.items.some((item) =>
+        item.medicineId === movement.medicineId && item.batchId === movement.batchId,
+      )) continue;
+      invoiceId = legacyInvoice.id;
+    }
+    const movements = movementsByInvoice.get(invoiceId) ?? [];
+    movements.push(movement);
+    movementsByInvoice.set(invoiceId, movements);
+  }
+
+  const completed = invoices.filter((item) => item.isReturned).map((item) => {
+    const movements = movementsByInvoice.get(item.id) ?? [];
+    const returnedAt = movements.reduce((latest, movement) =>
+      movement.createdAt > latest ? movement.createdAt : latest, '');
+    return { invoice: item, returnedAt };
+  }).sort((first, second) => second.returnedAt.localeCompare(first.returnedAt));
+
+  function saveReturn(invoiceId: string, reason: string) {
+    if (isSale) returnSale(invoiceId, reason);
+    else returnPurchase(invoiceId, reason);
+  }
+
+  const returnLink = (invoiceId: string) => `${basePath}/returns?${new URLSearchParams({ invoice: invoiceId })}#return-details`;
+
+  return (
+    <div className="mx-auto max-w-5xl space-y-5">
+      <Link className={`inline-flex items-center gap-1 ${linkClass}`} to={basePath}>
+        <ArrowLeft className="size-4" aria-hidden="true" /> Back to {type}
+      </Link>
+      <SectionHeader title={title} subtitle="Returns apply to the whole invoice." />
+      <Card className="space-y-3 p-4 sm:p-5">
+        <h3 className="font-bold">Find an invoice to return</h3>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Input label={isSale ? 'Invoice number or customer' : 'Invoice number or supplier'} type="search"
+            value={query} onChange={(event) => setQuery(event.target.value)} />
+          <label className="block space-y-1.5">
+            <span className="block text-xs font-semibold text-slate-600">Original invoice</span>
+            <select
+              className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm"
+              value={available.some((item) => item.id === invoice?.id) ? invoice?.id : ''}
+              onChange={(event) => setParams(event.target.value ? { invoice: event.target.value } : {})}
+            >
+              <option value="">{available.length ? 'Select an invoice' : 'No eligible invoices found'}</option>
+              {available.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.invoiceNumber} · {partyName(item)} · {invoiceDate(item)}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        {params.has('invoice') && !invoice && <p role="status" className="text-sm text-slate-600">
+          Invoice not found. Choose an original invoice or try a different search.
+        </p>}
+      </Card>
+
+      {invoice && (
+        <ReturnDetails
+          key={invoice.id}
+          invoice={invoice}
+          invoiceLink={`${basePath}/${encodeURIComponent(invoice.id)}`}
+          stockEffect={stockEffect}
+          movements={movementsByInvoice.get(invoice.id) ?? []}
+          medicineIds={new Set(snapshot.medicines.map((medicine) => medicine.id))}
+          onReturn={saveReturn}
+        />
+      )}
+
+      <Card className="overflow-hidden">
+        <h3 className="border-b border-slate-200 bg-slate-50 px-4 py-3 font-bold">Completed returns</h3>
+        {completed.length === 0 && <p className="p-4 text-sm text-slate-600">No returns recorded yet.</p>}
+        <ul className="divide-y divide-slate-200">
+          {completed.map(({ invoice: item, returnedAt }) => (
+            <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 p-4 text-sm">
+              <div className="min-w-0">
+                <div className="font-bold">{item.invoiceNumber} · {partyName(item)}</div>
+                {returnedAt && <time dateTime={returnedAt} className="text-xs text-slate-600">
+                  {formatDateTime(returnedAt)}
+                </time>}
+                <p className="wrap-break-word text-slate-600">{item.returnReason || 'No reason recorded'}</p>
+              </div>
+              <Link className={linkClass} to={returnLink(item.id)}
+                aria-label={`View return for ${item.invoiceNumber}`}>View return</Link>
+            </li>
+          ))}
+        </ul>
+      </Card>
+    </div>
+  );
+}
+
+function ReturnDetails({ invoice, invoiceLink, stockEffect, movements, medicineIds, onReturn }: {
+  invoice: ReturnInvoice;
+  invoiceLink: string;
+  stockEffect: string;
+  movements: StockMovement[];
+  medicineIds: Set<string>;
+  onReturn: (invoiceId: string, reason: string) => void;
+}) {
+  const { hash, key: locationKey } = useLocation();
+  const detailsHeading = useRef<HTMLHeadingElement>(null);
+  const [reason, setReason] = useState('');
+  const [reviewing, setReviewing] = useState(false);
+  const [error, setError] = useState('');
+  const canReturn = !invoice.isReturned && invoice.items.length > 0;
+
+  useEffect(() => {
+    if (hash === '#return-details') detailsHeading.current?.focus();
+  }, [hash, locationKey]);
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!canReturn || !reason.trim()) return;
+    setError('');
+    if (!reviewing) {
+      setReviewing(true);
+      return;
+    }
+    try {
+      onReturn(invoice.id, reason.trim());
+      toast.success(`Return recorded for ${invoice.invoiceNumber}.`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'The return could not be saved.');
+    }
+  }
+
+  return (
+    <Card className="space-y-4 p-4 sm:p-5">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 id="return-details" ref={detailsHeading} tabIndex={-1} className="scroll-mt-20 text-lg font-bold">
+              {invoice.invoiceNumber}
+            </h3>
+            {invoice.isReturned && <StatusBadge label="Returned" tone="success" compact />}
+          </div>
+          <p className="text-sm text-slate-600">{partyName(invoice)} · {invoiceDate(invoice)}</p>
+        </div>
+        <Link className={linkClass} to={invoiceLink}>Open original invoice</Link>
+      </div>
+      <ul className="divide-y divide-slate-200 border-y border-slate-200">
+        {invoice.items.map((item, index) => {
+          const isSale = 'baseUnitsDeducted' in item;
+          const movement = movements.find((entry) =>
+            entry.medicineId === item.medicineId && entry.batchId === item.batchId &&
+            entry.sectionCode === (isSale ? REVIEW_SECTION : item.sectionCode),
+          );
+          return (
+            <li key={index} className="flex flex-wrap justify-between gap-2 py-3 text-sm">
+              <div>
+                <div className="font-bold">{item.medicineName} · Batch {item.batchNumber}</div>
+                <div className="text-slate-600">
+                  {isSale
+                    ? `${item.quantity} ${item.unitLabel} (${item.baseUnitsDeducted} base units)`
+                    : `${item.paidPacks} paid + ${item.freePacks} free ${item.invoicedUnit ?? 'pack'} (${item.totalBaseUnits} base units)`}
+                </div>
+                <div className="text-slate-600">
+                  {isSale
+                    ? `Sold from ${item.sectionCode} · Review shelf ${REVIEW_SECTION}`
+                    : `Original receiving shelf ${item.sectionCode}`}
+                </div>
+              </div>
+              {movement && medicineIds.has(item.medicineId) && <Link
+                className={linkClass}
+                to={medicineStockLink(item.medicineId, {
+                  view: 'movements', invoice: invoice.id, batch: item.batchId, type: movement.type,
+                })}
+                aria-label={`View Stock movements for ${item.medicineName}, batch ${item.batchNumber}`}
+              >
+                View Stock movements
+              </Link>}
+            </li>
+          );
+        })}
+      </ul>
+      {invoice.isReturned && <p className="wrap-break-word text-sm text-slate-700">
+        <strong>Return reason</strong> · {invoice.returnReason || 'No reason recorded'}
+      </p>}
+      {!invoice.isReturned && !canReturn && <p className="text-sm text-slate-600">This invoice has no items to return.</p>}
+      {canReturn && (
+        <form onSubmit={submit} className="space-y-3">
+          <p className="text-sm text-slate-600">{stockEffect}</p>
+          <Input label="Return reason" required readOnly={reviewing} value={reason}
+            onChange={(event) => setReason(event.target.value)} />
+          {reviewing && <p role="status" className="text-sm font-semibold text-slate-800">
+            Confirm the return of all items on invoice {invoice.invoiceNumber}.
+          </p>}
+          {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+          <div className="flex flex-wrap gap-2">
+            {reviewing && <Button type="button" variant="outline" onClick={() => {
+              setReviewing(false);
+              setError('');
+            }}>Edit reason</Button>}
+            <Button type="submit" variant={reviewing ? 'danger' : 'primary'} disabled={!reason.trim()}>
+              <RotateCcw className="size-4" aria-hidden="true" />
+              {reviewing ? 'Confirm return' : 'Review return'}
+            </Button>
+          </div>
+        </form>
+      )}
+    </Card>
+  );
+}
+
+export function SalesReturnsPage() {
+  return <InvoiceReturn type="sales" />;
+}
+
+export function PurchaseReturnsPage() {
+  return <InvoiceReturn type="purchases" />;
+}
