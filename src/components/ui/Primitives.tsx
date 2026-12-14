@@ -1,5 +1,6 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { MoreVertical, X } from 'lucide-react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { Check, ChevronDown, MoreVertical, X } from 'lucide-react';
 import { cn } from '@/utils/formatters';
 
 type ButtonVariant = 'primary' | 'secondary' | 'outline' | 'danger' | 'ghost';
@@ -332,6 +333,196 @@ export function RowActionMenu({
           })}
         </div>
       )}
+    </div>
+  );
+}
+
+export interface SelectOption {
+  value: string;
+  label: string;
+  disabled?: boolean;
+}
+
+export function SelectDropdown({
+  options,
+  value,
+  defaultValue = '',
+  onChange,
+  name,
+  required,
+  disabled = false,
+  placeholder = 'Select...',
+  id,
+  'aria-label': ariaLabel,
+  className,
+  menuClassName,
+  wrapperClassName,
+}: {
+  options: ReadonlyArray<SelectOption>;
+  value?: string;
+  defaultValue?: string;
+  onChange?: (value: string) => void;
+  name?: string;
+  required?: boolean;
+  disabled?: boolean;
+  placeholder?: string;
+  id?: string;
+  'aria-label'?: string;
+  className?: string;
+  menuClassName?: string;
+  wrapperClassName?: string;
+}) {
+  const isControlled = value !== undefined;
+  const [internalValue, setInternalValue] = useState(defaultValue);
+  const currentValue = isControlled ? value : internalValue;
+  const [open, setOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const [menuStyle, setMenuStyle] = useState<{
+    top: number;
+    left: number;
+    minWidth: number;
+    maxWidth: number;
+  } | null>(null);
+
+  const selectedOption = options.find((opt) => opt.value === currentValue);
+
+  const updatePosition = useCallback(() => {
+    const trigger = triggerRef.current;
+    if (!trigger) return;
+    const rect = trigger.getBoundingClientRect();
+    const viewportW = window.innerWidth;
+    const viewportH = window.innerHeight;
+    const minWidth = Math.max(rect.width, 180);
+    const maxWidth = Math.min(Math.max(rect.width, 280), viewportW - 16);
+    const estimatedHeight = Math.min(options.length * 38 + 14, 272);
+    const spaceBelow = viewportH - rect.bottom - 8;
+    const openAbove = spaceBelow < estimatedHeight && rect.top > spaceBelow;
+    const top = openAbove
+      ? Math.max(8, rect.top - Math.min(estimatedHeight, rect.top - 8) - 6)
+      : Math.min(viewportH - 8, rect.bottom + 6);
+    const left = Math.max(8, Math.min(rect.left, viewportW - minWidth - 8));
+    setMenuStyle({ top, left, minWidth, maxWidth });
+  }, [options.length]);
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    updatePosition();
+  }, [open, updatePosition]);
+
+  useEffect(() => {
+    if (!open) return;
+    const handlePointerDown = (event: PointerEvent) => {
+      const target = event.target as Node;
+      if (triggerRef.current?.contains(target) || menuRef.current?.contains(target)) {
+        return;
+      }
+      setOpen(false);
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false);
+    };
+    const handleReposition = () => updatePosition();
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('resize', handleReposition);
+    window.addEventListener('scroll', handleReposition, true);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('resize', handleReposition);
+      window.removeEventListener('scroll', handleReposition, true);
+    };
+  }, [open, updatePosition]);
+
+  const handleSelect = (nextValue: string) => {
+    if (!isControlled) setInternalValue(nextValue);
+    onChange?.(nextValue);
+    setOpen(false);
+  };
+
+  return (
+    <div className={cn('relative inline-block max-w-full', wrapperClassName)}>
+      {name && (
+        <input
+          type="text"
+          name={name}
+          value={currentValue}
+          required={required}
+          onChange={() => {}}
+          tabIndex={-1}
+          aria-hidden="true"
+          className="sr-only pointer-events-none absolute inset-0 opacity-0"
+        />
+      )}
+      <button
+        ref={triggerRef}
+        id={id}
+        type="button"
+        disabled={disabled}
+        aria-label={ariaLabel}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        onClick={() => setOpen((prev) => !prev)}
+        className={cn(
+          'h-11 sm:h-10 w-full inline-flex items-center justify-between gap-2 rounded-lg border border-[#E2E8F0] bg-white px-3 text-base sm:text-sm font-medium text-[#172B36] shadow-xs transition-colors hover:bg-[#F8FAFC] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F766E]/25 focus-visible:border-[#0F766E] disabled:opacity-50 disabled:pointer-events-none cursor-pointer',
+          className,
+        )}
+      >
+        <span className={cn('truncate', !selectedOption && 'text-[#94A3B8]')}>
+          {selectedOption ? selectedOption.label : placeholder}
+        </span>
+        <ChevronDown
+          className={cn(
+            'size-4 shrink-0 text-[#64748B] transition-transform duration-150',
+            open && 'rotate-180',
+          )}
+        />
+      </button>
+      {open &&
+        menuStyle &&
+        createPortal(
+          <div
+            ref={menuRef}
+            role="listbox"
+            aria-label={ariaLabel}
+            style={{
+              position: 'fixed',
+              top: menuStyle.top,
+              left: menuStyle.left,
+              minWidth: menuStyle.minWidth,
+              maxWidth: menuStyle.maxWidth,
+            }}
+            className={cn(
+              'z-[100] max-h-64 overflow-y-auto rounded-xl border border-[#E2E8F0] bg-white p-1.5 shadow-lg',
+              menuClassName,
+            )}
+          >
+            {options.map((opt) => {
+              const selected = opt.value === currentValue;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  role="option"
+                  aria-selected={selected}
+                  disabled={opt.disabled}
+                  onClick={() => handleSelect(opt.value)}
+                  className={cn(
+                    'w-full flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-sm transition-colors cursor-pointer disabled:opacity-40 disabled:pointer-events-none',
+                    selected
+                      ? 'bg-[#F0FDFA] text-[#0F766E] font-semibold'
+                      : 'text-[#172B36] hover:bg-[#F8FAFC]',
+                  )}
+                >
+                  <span className="break-words">{opt.label}</span>
+                  {selected && <Check className="size-4 shrink-0 text-[#0F766E]" />}
+                </button>
+              );
+            })}
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

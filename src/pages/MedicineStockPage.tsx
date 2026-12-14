@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, ArrowLeftRight, MapPin, Package } from 'lucide-react';
 import { toast } from 'sonner';
-import { Button, Card, EmptyState, Input, ModalDialog, StatusBadge } from '@/components/ui/Primitives';
+import { Button, Card, EmptyState, Input, ModalDialog, SelectDropdown, StatusBadge } from '@/components/ui/Primitives';
 import { OpeningStockForm } from '@/components/receiving/OpeningStockForm';
 import { getEligibleBatchOptions, getTotalPhysicalUnits, REVIEW_SECTION } from '@/services/pharmacySelectors';
 import { usePharmacyStore } from '@/store/usePharmacyStore';
@@ -199,22 +199,20 @@ export function MedicineStockPage() {
           ))}
         </div>
         {(batches.length > 1 || batchFilter) && (
-          <select
+          <SelectDropdown
             aria-label="Filter by batch"
-            className="h-9 max-w-full rounded-lg border border-slate-200 bg-white px-2 text-sm"
             value={batchFilter ?? ''}
-            onChange={(event) => setFilter('batch', event.target.value)}
-          >
-            <option value="">All batches</option>
-            {batches.map((batch) => (
-              <option key={batch.id} value={batch.id}>
-                {batch.batchNumber}
-              </option>
-            ))}
-            {batchFilter && !batchById.has(batchFilter) && (
-              <option value={batchFilter}>Batch unavailable</option>
-            )}
-          </select>
+            onChange={(val) => setFilter('batch', val)}
+            className="h-9 text-sm"
+            wrapperClassName="max-w-full min-w-[150px]"
+            options={[
+              { value: '', label: 'All batches' },
+              ...batches.map((batch) => ({ value: batch.id, label: batch.batchNumber })),
+              ...(batchFilter && !batchById.has(batchFilter)
+                ? [{ value: batchFilter, label: 'Batch unavailable' }]
+                : []),
+            ]}
+          />
         )}
       </div>
 

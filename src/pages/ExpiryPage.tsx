@@ -8,6 +8,7 @@ import {
   EmptyState,
   Input,
   ModalDialog,
+  SelectDropdown,
   StatusBadge,
 } from '@/components/ui/Primitives';
 import { usePharmacyStore } from '@/store/usePharmacyStore';
@@ -95,18 +96,16 @@ export function ExpiryPage() {
           <span className="block text-xs font-semibold text-[#64748B] mb-1">
             Filter by Supplier
           </span>
-          <select
+          <SelectDropdown
+            aria-label="Filter by Supplier"
             value={supplierFilter}
-            onChange={(e) => setSupplierFilter(e.target.value)}
-            className="w-full h-11 sm:h-10 px-3 rounded-lg border border-[#E2E8F0] bg-white text-base sm:text-sm"
-          >
-            <option value="all">All Suppliers</option>
-            {snapshot.suppliers.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
-          </select>
+            onChange={setSupplierFilter}
+            wrapperClassName="w-full"
+            options={[
+              { value: 'all', label: 'All Suppliers' },
+              ...snapshot.suppliers.map((s) => ({ value: s.id, label: s.name })),
+            ]}
+          />
         </label>
       </Card>
 

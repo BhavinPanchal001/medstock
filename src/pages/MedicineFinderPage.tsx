@@ -22,6 +22,7 @@ import {
   Card,
   EmptyState,
   ModalDialog,
+  SelectDropdown,
   StatusBadge,
 } from '@/components/ui/Primitives';
 import { useDebounce } from '@/hooks/useDebounce';
@@ -433,19 +434,18 @@ export function MedicineFinderPage() {
             </p>
             <label className="block space-y-1.5">
               <span className="text-xs font-semibold text-[#64748B]">Destination Section</span>
-              <select
+              <SelectDropdown
+                aria-label="Destination Section"
                 value={destSection}
-                onChange={(e) => setDestSection(e.target.value)}
-                className="w-full h-10 px-3 rounded-lg border border-[#E2E8F0] bg-white text-sm"
-              >
-                {allSections
+                onChange={setDestSection}
+                wrapperClassName="w-full"
+                options={allSections
                   .filter((s) => s.code !== transferTarget.loc.sectionCode)
-                  .map((s) => (
-                    <option key={s.code} value={s.code}>
-                      {s.code} ({s.label})
-                    </option>
-                  ))}
-              </select>
+                  .map((s) => ({
+                    value: s.code,
+                    label: `${s.code} (${s.label})`,
+                  }))}
+              />
             </label>
             <label className="block space-y-1.5">
               <span className="text-xs font-semibold text-[#64748B]">

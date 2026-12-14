@@ -3,7 +3,7 @@ import type { FormEvent } from 'react';
 import { ArrowLeft, RotateCcw } from 'lucide-react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
-import { Button, Card, Input, SectionHeader, StatusBadge } from '@/components/ui/Primitives';
+import { Button, Card, Input, SectionHeader, SelectDropdown, StatusBadge } from '@/components/ui/Primitives';
 import { REVIEW_SECTION } from '@/services/pharmacySelectors';
 import { usePharmacyStore } from '@/store/usePharmacyStore';
 import type { PurchaseInvoice, SaleInvoice, StockMovement } from '@/types/pharmacy';
@@ -93,18 +93,22 @@ function InvoiceReturn({ type }: { type: 'sales' | 'purchases' }) {
             value={query} onChange={(event) => setQuery(event.target.value)} />
           <label className="block space-y-1.5">
             <span className="block text-xs font-semibold text-slate-600">Original invoice</span>
-            <select
-              className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm"
-              value={available.some((item) => item.id === invoice?.id) ? invoice?.id : ''}
-              onChange={(event) => setParams(event.target.value ? { invoice: event.target.value } : {})}
-            >
-              <option value="">{available.length ? 'Select an invoice' : 'No eligible invoices found'}</option>
-              {available.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.invoiceNumber} · {partyName(item)} · {invoiceDate(item)}
-                </option>
-              ))}
-            </select>
+            <SelectDropdown
+              aria-label="Original invoice"
+              value={available.some((item) => item.id === invoice?.id) ? (invoice?.id ?? '') : ''}
+              onChange={(val) => setParams(val ? { invoice: val } : {})}
+              wrapperClassName="w-full"
+              options={[
+                {
+                  value: '',
+                  label: available.length ? 'Select an invoice' : 'No eligible invoices found',
+                },
+                ...available.map((item) => ({
+                  value: item.id,
+                  label: `${item.invoiceNumber} · ${partyName(item)} · ${invoiceDate(item)}`,
+                })),
+              ]}
+            />
           </label>
         </div>
         {params.has('invoice') && !invoice && <p role="status" className="text-sm text-slate-600">

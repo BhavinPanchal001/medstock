@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowRight, Plus, Save, ScanLine, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
-import { Button, Card, Input, ModalDialog, SectionHeader, StatusBadge } from '@/components/ui/Primitives';
+import { Button, Card, Input, ModalDialog, SectionHeader, SelectDropdown, StatusBadge } from '@/components/ui/Primitives';
 import { MedicineForm, CreateRackForm, CreateSupplierForm } from '@/components/receiving/SetupForms';
 import { PurchaseBillScan } from '@/components/receiving/PurchaseBillScan';
 import { getAllSections, REVIEW_SECTION } from '@/services/pharmacySelectors';
@@ -14,8 +14,6 @@ import { PURCHASE_DRAFT_KEY, usePharmacyStore } from '@/store/usePharmacyStore';
 import type { PurchaseDraftLine } from '@/types/pharmacy';
 import { formatDate, formatPaise } from '@/utils/formatters';
 
-const selectClass =
-  'h-11 sm:h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-base sm:text-sm';
 const scanPhotoKey = PURCHASE_DRAFT_KEY + '.photo';
 type Setup = 'medicine' | 'rack' | 'supplier';
 type Placement = { sectionCode: string; paid: string; free: string };
@@ -472,15 +470,16 @@ export function PurchasesPage() {
           <div className="flex flex-wrap items-end gap-3">
             <label className="text-xs font-semibold text-slate-600">
               Payment
-              <select
+              <SelectDropdown
                 aria-label="Purchase payment"
-                className="counter-input mt-1 block"
                 value={terms}
-                onChange={(e) => setTerms(e.target.value)}
-              >
-                <option>Cash</option>
-                <option>Credit</option>
-              </select>
+                onChange={setTerms}
+                wrapperClassName="mt-1 block min-w-[120px]"
+                options={[
+                  { value: 'Cash', label: 'Cash' },
+                  { value: 'Credit', label: 'Credit' },
+                ]}
+              />
             </label>
             {terms === 'Credit' && (
               <Input
@@ -830,22 +829,22 @@ export function PurchasesPage() {
                   )}
                   <label className="block space-y-1.5 text-xs font-semibold text-slate-600">
                     <span>Medicine</span>
-                    <select
+                    <SelectDropdown
                       aria-label="Medicine"
                       value={lineMedId}
-                      onChange={(event) => {
-                        setLineMedId(event.target.value);
+                      wrapperClassName="w-full"
+                      onChange={(val) => {
+                        setLineMedId(val);
                         setInvoiceUnit('pack');
                       }}
-                      className={selectClass}
-                    >
-                      <option value="">Select medicine</option>
-                      {matchingMedicines.map((med) => (
-                        <option key={med.id} value={med.id}>
-                          {med.brandName} {med.strength} · {med.unitsPerPack} per {med.packUnitLabel}
-                        </option>
-                      ))}
-                    </select>
+                      options={[
+                        { value: '', label: 'Select medicine' },
+                        ...matchingMedicines.map((med) => ({
+                          value: med.id,
+                          label: `${med.brandName} ${med.strength} · ${med.unitsPerPack} per ${med.packUnitLabel}`,
+                        })),
+                      ]}
+                    />
                   </label>
                   <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                     <Input
@@ -855,17 +854,18 @@ export function PurchasesPage() {
                     />
                     <label className="block space-y-1.5 text-xs font-semibold text-slate-600">
                       <span>Supplier billed by</span>
-                      <select
+                      <SelectDropdown
                         aria-label="Supplier billed by"
-                        className={selectClass}
                         value={invoiceUnit}
-                        onChange={(event) => setInvoiceUnit(event.target.value === 'box' ? 'box' : 'pack')}
-                      >
-                        <option value="pack">{medicine?.packUnitLabel ?? 'Pack'}</option>
-                        {(medicine?.stripsPerBox ?? 1) > 1 && (
-                          <option value="box">Box ({medicine?.stripsPerBox} packs)</option>
-                        )}
-                      </select>
+                        wrapperClassName="w-full"
+                        onChange={(val) => setInvoiceUnit(val === 'box' ? 'box' : 'pack')}
+                        options={[
+                          { value: 'pack', label: medicine?.packUnitLabel ?? 'Pack' },
+                          ...((medicine?.stripsPerBox ?? 1) > 1
+                            ? [{ value: 'box', label: `Box (${medicine?.stripsPerBox} packs)` }]
+                            : []),
+                        ]}
+                      />
                     </label>
                     <Input
                       label={monthExpiry ? 'Expiry month' : 'Expiry date'}
@@ -989,21 +989,21 @@ export function PurchasesPage() {
                       >
                         <label className="block space-y-1.5 text-xs font-semibold text-slate-600">
                           <span>Rack section</span>
-                          <select
+                          <SelectDropdown
                             aria-label={`Rack section ${index + 1}`}
-                            className={selectClass}
                             value={placement.sectionCode}
-                            onChange={(event) => updatePlacement(index, { sectionCode: event.target.value })}
-                          >
-                            <option value="">Select shelf section</option>
-                            {sections
-                              .filter((section) => section.code !== REVIEW_SECTION)
-                              .map((section) => (
-                                <option key={section.code} value={section.code}>
-                                  {section.code} · {section.label}
-                                </option>
-                              ))}
-                          </select>
+                            wrapperClassName="w-full"
+                            onChange={(val) => updatePlacement(index, { sectionCode: val })}
+                            options={[
+                              { value: '', label: 'Select shelf section' },
+                              ...sections
+                                .filter((section) => section.code !== REVIEW_SECTION)
+                                .map((section) => ({
+                                  value: section.code,
+                                  label: `${section.code} · ${section.label}`,
+                                })),
+                            ]}
+                          />
                         </label>
                         <Input
                           label="Paid quantity"

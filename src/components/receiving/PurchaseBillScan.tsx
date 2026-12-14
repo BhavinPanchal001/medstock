@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { RotateCcw, RotateCw } from 'lucide-react';
-import { Button, Input } from '@/components/ui/Primitives';
+import { Button, Input, SelectDropdown } from '@/components/ui/Primitives';
 import { readBillImage, recognizeBill, recognizeBillTable, straightenBill, type ImagePoint } from '@/services/purchaseBillImage';
 import type { PurchaseTableLayout } from '@/services/purchaseBillTable';
 import { parsePurchaseBillText, type ScannedPurchaseBill } from '@/services/purchaseBillText';
@@ -115,9 +115,21 @@ export function PurchaseBillScan({ onReview }: { onReview: (bill: ScannedPurchas
           <div className="grid gap-2 sm:grid-cols-2">
             <label className="space-y-1 text-sm font-medium text-slate-600">
               <span>Scan mode</span>
-              <select className="w-full rounded-lg border border-slate-200 bg-white p-2" value={scanMode}
-                disabled={busy} onChange={(event) => {
-                  const next = event.target.value as typeof scanMode;
+              <SelectDropdown
+                aria-label="Scan mode"
+                value={scanMode}
+                disabled={busy}
+                wrapperClassName="w-full"
+                options={[
+                  { value: '', label: 'Full bill (automatic)' },
+                  ...(import.meta.env.DEV
+                    ? [{ value: 'gemini', label: 'Gemini Hydrogen (cloud scan)' }]
+                    : []),
+                  { value: 'parita', label: 'Parita Distributors table' },
+                  { value: 'deep', label: 'Deep Distributors table' },
+                ]}
+                onChange={(val) => {
+                  const next = val as typeof scanMode;
                   setScanMode(next);
                   setCorners([]);
                   setGeminiUpload(null);
@@ -127,12 +139,8 @@ export function PurchaseBillScan({ onReview }: { onReview: (bill: ScannedPurchas
                     setText('');
                   }
                   setError('');
-                }}>
-                <option value="">Full bill (automatic)</option>
-                {import.meta.env.DEV && <option value="gemini">Gemini Hydrogen (cloud scan)</option>}
-                <option value="parita">Parita Distributors table</option>
-                <option value="deep">Deep Distributors table</option>
-              </select>
+                }}
+              />
             </label>
             {tableLayout && <Input label="Printed medicine rows" type="number" min="1" max="80" step="1" disabled={busy}
               value={tableRowCount} onChange={(event) => setTableRowCount(event.target.value)} />}
