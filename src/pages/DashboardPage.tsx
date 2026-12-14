@@ -28,6 +28,7 @@ import {
   getTodaySalesPaise,
 } from '@/services/pharmacySelectors';
 import { usePharmacyStore } from '@/store/usePharmacyStore';
+import { useThemeStore } from '@/store/useThemeStore';
 import { formatDateTime, formatPaise, isBatchExpired, isSameDay } from '@/utils/formatters';
 
 const actions = [
@@ -40,6 +41,8 @@ const actions = [
 export function DashboardPage() {
   const navigate = useNavigate();
   const snapshot = usePharmacyStore((state) => state.snapshot);
+  const theme = useThemeStore((state) => state.theme);
+  const isDark = theme === 'dark';
   const [now] = useState(() => new Date());
 
   const todaySalesPaise = useMemo(() => getTodaySalesPaise(snapshot, now), [snapshot, now]);
@@ -76,7 +79,7 @@ export function DashboardPage() {
   return (
     <div className="mx-auto max-w-6xl space-y-4 sm:space-y-5">
       {/* Quick Actions */}
-      <section className="rounded-2xl border border-teal-100 bg-teal-50/80 p-3.5 sm:p-5">
+      <section className="rounded-2xl border border-teal-100 dark:border-teal-900/60 bg-teal-50/80 dark:bg-teal-950/30 p-3.5 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="min-w-0">
             <h2 className="text-lg font-bold tracking-tight text-slate-900 sm:text-2xl truncate">
@@ -92,7 +95,7 @@ export function DashboardPage() {
             <Link
               key={to}
               to={to}
-              className="rounded-xl border border-teal-100 bg-white p-3 sm:p-3.5 shadow-xs transition hover:border-teal-400 focus-visible:outline-2 focus-visible:outline-teal-700 flex flex-col justify-between min-h-[84px]"
+              className="rounded-xl border border-teal-100 dark:border-slate-700 bg-white p-3 sm:p-3.5 shadow-xs transition hover:border-teal-400 dark:hover:border-teal-500 focus-visible:outline-2 focus-visible:outline-teal-700 flex flex-col justify-between min-h-[84px]"
             >
               <div className="flex items-center justify-between text-teal-800">
                 <Icon className="size-5 shrink-0" />
@@ -147,7 +150,7 @@ export function DashboardPage() {
       {nearOrExpired.length > 0 && (
         <Link
           to="/expiry"
-          className="flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs sm:text-sm font-semibold text-amber-900 hover:bg-amber-100/70 transition-colors"
+          className="flex items-center justify-between gap-3 rounded-xl border border-amber-200 dark:border-amber-700/50 bg-amber-50 dark:bg-amber-950/35 p-3.5 text-xs sm:text-sm font-semibold text-amber-900 dark:text-amber-300 hover:bg-amber-100/70 dark:hover:bg-amber-900/40 transition-colors"
         >
           <span>
             {nearOrExpired.length} batch{nearOrExpired.length === 1 ? '' : 'es'} need an expiry
@@ -171,14 +174,20 @@ export function DashboardPage() {
           <div className="h-[220px] w-full min-w-0">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={paymentChartData} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
-                <XAxis dataKey="method" tick={{ fontSize: 12, fill: '#64748B' }} axisLine={false} tickLine={false} />
-                <YAxis tick={{ fontSize: 11, fill: '#64748B' }} axisLine={false} tickLine={false} />
+                <CartesianGrid strokeDasharray="3 3" stroke={isDark ? '#334155' : '#E2E8F0'} vertical={false} />
+                <XAxis dataKey="method" tick={{ fontSize: 12, fill: isDark ? '#94A3B8' : '#64748B' }} axisLine={false} tickLine={false} />
+                <YAxis tick={{ fontSize: 11, fill: isDark ? '#94A3B8' : '#64748B' }} axisLine={false} tickLine={false} />
                 <Tooltip
                   formatter={(value) => [`₹${Number(value ?? 0).toLocaleString('en-IN')}`, 'Sales']}
-                  contentStyle={{ borderRadius: '0.75rem', borderColor: '#E2E8F0', fontSize: '12px' }}
+                  contentStyle={{
+                    borderRadius: '0.75rem',
+                    borderColor: isDark ? '#334155' : '#E2E8F0',
+                    backgroundColor: isDark ? '#0F172A' : '#FFFFFF',
+                    color: isDark ? '#F1F5F9' : '#172B36',
+                    fontSize: '12px',
+                  }}
                 />
-                <Bar dataKey="rupees" fill="#0F766E" radius={[6, 6, 0, 0]} maxBarSize={44} />
+                <Bar dataKey="rupees" fill={isDark ? '#14B8A6' : '#0F766E'} radius={[6, 6, 0, 0]} maxBarSize={44} />
               </BarChart>
             </ResponsiveContainer>
           </div>

@@ -191,8 +191,13 @@ html.dark .bg-\[\#FFFBEB\] {
   background-color: rgba(217, 119, 6, 0.16) !important;
 }
 
-html.dark .bg-\[\#FEF2F2\] {
+html.dark .bg-\[\#FEF2F2\],
+html.dark .bg-red-50 {
   background-color: rgba(220, 38, 38, 0.16) !important;
+}
+
+html.dark .text-red-800 {
+  color: #fca5a5 !important;
 }
 
 html.dark .bg-\[\#F0FDF4\] {
