@@ -40,6 +40,12 @@
     font-size: 15px;
     line-height: 1.5;
   }
+
+  input[type='checkbox'],
+  input[type='radio'] {
+    accent-color: #0f766e;
+    cursor: pointer;
+  }
 }
 
 .pb-safe {
@@ -61,7 +67,7 @@
 
 @layer components {
   .counter-input {
-    @apply min-w-0 rounded-lg border border-slate-200 bg-white px-2 py-2 text-sm focus:outline-teal-700;
+    @apply min-w-0 rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-2 text-sm text-[#172B36] placeholder:text-[#94A3B8] focus:outline-none focus:ring-2 focus:ring-[#0F766E]/30 focus:border-[#0F766E];
   }
   .counter-grid {
     @apply w-full whitespace-nowrap text-left text-sm tabular-nums;

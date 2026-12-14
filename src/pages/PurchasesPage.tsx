@@ -82,6 +82,9 @@ export function PurchasesPage() {
   });
   const [batchAndPackChecked, setBatchAndPackChecked] = useState('');
   const [reviewingScanRow, setReviewingScanRow] = useState<number | null>(null);
+  const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false);
+  const [excludeRowTarget, setExcludeRowTarget] = useState<{ index: number; row: ScannedPurchaseLine } | null>(null);
+  const [excludeReason, setExcludeReason] = useState('');
   const [roundOff, setRoundOff] = useState(initial.roundOff ?? '');
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
   const [setup, setSetup] = useState<Setup | null>(null);
@@ -511,20 +514,7 @@ export function PurchasesPage() {
                     size="sm"
                     variant="outline"
                     disabled={editingIndex !== null}
-                    onClick={() => {
-                      if (!window.confirm('Discard this scanned purchase and all saved draft lines?')) return;
-                      setDraftLines([]);
-                      setScan(null);
-                      setScanPhoto('');
-                      setSupplierId('');
-                      setInvoiceNo('');
-                      setInvoiceDate(today());
-                      setRoundOff('');
-                      setTerms('Cash');
-                      setDue('');
-                      setShowForm(false);
-                      setParams({});
-                    }}
+                    onClick={() => setConfirmDiscardOpen(true)}
                   >
                     Discard scanned purchase
                   </Button>
@@ -601,13 +591,8 @@ export function PurchasesPage() {
                       variant="ghost"
                       disabled={editingIndex !== null}
                       onClick={() => {
-                        const reason = window.prompt('Why is this row not part of the stock receipt?')?.trim();
-                        if (!reason) return;
-                        setScan({
-                          ...scan,
-                          lines: scan.lines.filter((_, i) => i !== index),
-                          excludedLines: [...(scan.excludedLines ?? []), { line: row, reason }],
-                        });
+                        setExcludeRowTarget({ index, row });
+                        setExcludeReason('');
                       }}
                     >
                       Exclude row
@@ -1199,6 +1184,85 @@ export function PurchasesPage() {
             }}
           />
         )}
+      </ModalDialog>
+
+      <ModalDialog
+        open={confirmDiscardOpen}
+        onClose={() => setConfirmDiscardOpen(false)}
+        title="Discard scanned purchase?"
+        maxWidth="max-w-md"
+      >
+        <div className="space-y-4">
+          <p className="text-sm text-[#64748B]">
+            This will discard the scanned purchase and all saved draft lines. This cannot be undone.
+          </p>
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setConfirmDiscardOpen(false)}>
+              Keep editing
+            </Button>
+            <Button
+              variant="danger"
+              onClick={() => {
+                setConfirmDiscardOpen(false);
+                setDraftLines([]);
+                setScan(null);
+                setScanPhoto('');
+                setSupplierId('');
+                setInvoiceNo('');
+                setInvoiceDate(today());
+                setRoundOff('');
+                setTerms('Cash');
+                setDue('');
+                setShowForm(false);
+                setParams({});
+              }}
+            >
+              Discard purchase
+            </Button>
+          </div>
+        </div>
+      </ModalDialog>
+
+      <ModalDialog
+        open={excludeRowTarget !== null}
+        onClose={() => setExcludeRowTarget(null)}
+        title="Exclude scanned row"
+        maxWidth="max-w-md"
+      >
+        <form
+          className="space-y-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const reason = excludeReason.trim();
+            if (!reason || !excludeRowTarget || !scan) return;
+            setScan({
+              ...scan,
+              lines: scan.lines.filter((_, i) => i !== excludeRowTarget.index),
+              excludedLines: [
+                ...(scan.excludedLines ?? []),
+                { line: excludeRowTarget.row, reason },
+              ],
+            });
+            setExcludeRowTarget(null);
+            setExcludeReason('');
+          }}
+        >
+          <Input
+            label="Why is this row not part of the stock receipt? *"
+            placeholder="e.g., Header, discount summary, or non-stock charge"
+            value={excludeReason}
+            onChange={(event) => setExcludeReason(event.target.value)}
+            required
+          />
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" onClick={() => setExcludeRowTarget(null)}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={!excludeReason.trim()}>
+              Exclude row
+            </Button>
+          </div>
+        </form>
       </ModalDialog>
     </div>
   );
