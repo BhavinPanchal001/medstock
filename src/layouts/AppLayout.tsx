@@ -24,10 +24,13 @@ import {
   X,
   ArrowLeft,
   ArrowLeftRight,
+  Moon,
+  Sun,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { APP_MODULES } from '@/constants/modules';
 import { usePharmacyStore } from '@/store/usePharmacyStore';
+import { useThemeStore } from '@/store/useThemeStore';
 import { cn } from '@/utils/formatters';
 import { Button, ModalDialog } from '@/components/ui/Primitives';
 
@@ -62,6 +65,8 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   const toggleSidebar = usePharmacyStore((s) => s.toggleSidebar);
   const logoutToSetup = usePharmacyStore((s) => s.logoutToSetup);
   const resetDemoData = usePharmacyStore((s) => s.resetDemoData);
+  const theme = useThemeStore((s) => s.theme);
+  const toggleTheme = useThemeStore((s) => s.toggleTheme);
 
   const staff = snapshot.staff.find((s) => s.id === activeStaffId) ?? snapshot.staff[0];
   const currentMeta = APP_MODULES.find((module) =>
@@ -269,6 +274,15 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                 <span className="hidden min-[360px]:inline">New Bill</span>
               </Button>
             )}
+            <button
+              type="button"
+              onClick={toggleTheme}
+              title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+              aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+              className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 flex items-center justify-center p-2 rounded-lg text-[#64748B] hover:bg-[#F1F5F9] cursor-pointer"
+            >
+              {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            </button>
             <button
               type="button"
               onClick={() => setResetConfirmOpen(true)}

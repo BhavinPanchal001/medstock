@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { DatabaseBackup, Printer, RefreshCw, Save } from 'lucide-react';
+import { DatabaseBackup, Moon, Printer, RefreshCw, Save, Sun } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   Button,
@@ -8,12 +8,15 @@ import {
   SectionHeader,
 } from '@/components/ui/Primitives';
 import { usePharmacyStore } from '@/store/usePharmacyStore';
+import { useThemeStore } from '@/store/useThemeStore';
 
 export function SettingsPage() {
   const snapshot = usePharmacyStore((s) => s.snapshot);
   const updateStoreProfile = usePharmacyStore((s) => s.updateStoreProfile);
   const updateSettings = usePharmacyStore((s) => s.updateSettings);
   const resetDemoData = usePharmacyStore((s) => s.resetDemoData);
+  const theme = useThemeStore((s) => s.theme);
+  const toggleTheme = useThemeStore((s) => s.toggleTheme);
 
   const [name, setName] = useState(snapshot.storeProfile.name);
   const [address, setAddress] = useState(snapshot.storeProfile.address);
@@ -93,6 +96,15 @@ export function SettingsPage() {
             className="w-4 h-4 accent-[#0F766E]"
           />
         </label>
+        <div className="flex items-center justify-between gap-3 py-1">
+          <span className="text-sm font-medium text-[#172B36]">
+            Appearance Theme
+          </span>
+          <Button type="button" variant="outline" size="sm" onClick={toggleTheme}>
+            {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            {theme === 'dark' ? 'Light mode' : 'Dark mode'}
+          </Button>
+        </div>
 
         <div className="border-t border-[#E2E8F0] pt-4 flex flex-wrap gap-2">
           <Button
