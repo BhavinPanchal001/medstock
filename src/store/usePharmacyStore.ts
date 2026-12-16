@@ -124,7 +124,7 @@ interface PharmacyStoreState {
 
   // Domain Actions
   addOpeningStock: (entry: OpeningStockEntry) => Promise<void>;
-  importStockItems: (entries: StockImportEntry[]) => Promise<void>;
+  importStockItems: (entries: StockImportEntry[]) => Promise<{ row: number; medicineId: string }[]>;
   completeSale: (params: {
     customer: Customer;
     paymentMethod: PaymentMethod;

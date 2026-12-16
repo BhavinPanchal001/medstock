@@ -12,6 +12,7 @@ All paths below omit /api. Owner has all grants. B billing, D discounts, P purch
 | Finder search, QR preview, location handoff | MedicineFinderPage | W | Read medicines, racks, locations | Any | search, label, filters |
 | Catalogue, add/edit, allow loose | MedicinesPage, SetupForms, remove local packOnly | W, POST /medicines, PUT /medicines/:id | Insert/update medicine | Any, I/P create, I edit | duplicate, conversion |
 | Stock filters and batch drilldown | InventoryPage, MedicineStockPage | W | Read batches, locations, permitted movements | Any | expiry, review, history |
+| Stock → Add item with optional opening batch | InventoryPage, SetupForms, OpeningStockFields | POST /stock/import for one entry, or POST /medicines without stock | Medicine, batch, shelf balance and opening movement commit together, or medicine alone | I with stock, I/P without | invalid price, single submit, reload, mobile skip |
 | Opening new/existing batch | OpeningStockForm | POST /stock/opening | Batch, location increment, movement | I | quantity, invalid rate |
 | Spreadsheet template, parse, import | StockImportDialog + stockImport | POST /stock/import | Atomic medicines and openings | I | workbook, rollback |
 | Correct count | MedicineStockPage | POST /stock/adjust | Compare expected units, log delta | I | stale conflict |
