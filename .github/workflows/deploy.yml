@@ -2,7 +2,7 @@ name: Deploy MedStock Web to GitHub Pages
 
 on:
   push:
-    branches: ["main"]
+    branches: ["main", "feature/medstock-node-postgres"]
   workflow_dispatch:
 
 permissions:
@@ -12,10 +12,15 @@ permissions:
 
 concurrency:
   group: "pages"
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.ref == 'refs/heads/main' ||
+      (github.ref == 'refs/heads/feature/medstock-node-postgres' &&
+       contains(github.event.head_commit.message, '[deploy-pages]'))
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -24,14 +29,18 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version: "24"
           cache: "npm"
 
       - name: Install dependencies
         run: npm ci
 
       - name: Build
-        run: npm run build
+        env:
+          VITE_API_URL: https://p01--medstock-api--m5gv6ktzs6vj.code.run/api
+        run: |
+          npm run build
+          grep -Fq "$VITE_API_URL" dist/assets/*.js
 
       - name: Add SPA 404 fallback
         run: cp dist/index.html dist/404.html
