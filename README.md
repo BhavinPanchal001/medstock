@@ -4,6 +4,10 @@ A modern, responsive React.js + TypeScript web application migrated from the Flu
 
 ---
 
+## Node.js and PostgreSQL API
+
+The [backend setup and API reference](server/README.md) covers the independent Node.js server, database, demo fixtures, tests and Northflank setup. The frontend continues to use its local demo repository.
+
 ## Tech Stack
 - **React 19 + TypeScript + Vite**
 - **Tailwind CSS v4** + custom SaaS UI primitives
