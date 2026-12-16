@@ -187,11 +187,15 @@ export function CustomersPage() {
             <div className="min-w-0 space-y-1">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-sm font-bold text-[#172B36]">{c.name}</span>
-                {c.creditBalancePaise > 0 && (
+                {c.creditBalancePaise !== 0 && (
                   <StatusBadge
-                    label={`Credit: ${formatPaise(c.creditBalancePaise)}`}
+                    label={
+                      c.creditBalancePaise < 0
+                        ? `Store credit: ${formatPaise(-c.creditBalancePaise)}`
+                        : `Credit: ${formatPaise(c.creditBalancePaise)}`
+                    }
                     icon={CreditCard}
-                    tone="warning"
+                    tone={c.creditBalancePaise < 0 ? 'info' : 'warning'}
                     compact
                   />
                 )}

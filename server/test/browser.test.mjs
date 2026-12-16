@@ -371,6 +371,9 @@ test(
       await reverse('sales', sale.id);
       assert.equal(await qty(bid, 'C-02-01'), 10);
       assert.equal((await record('customers', buyer.id)).creditBalancePaise, -1050);
+      await visit('customers');
+      await visible('Store credit: ₹10.50');
+      assert.equal(await btn('Settle Credit').count(), 0);
       await visit('suppliers');
       await click('Record Payment');
       await fill('Amount (₹)', '16.80');
@@ -832,6 +835,7 @@ test(
       await visible('4 bill(s) today');
       await page.getByText("Today's Sales", { exact: true }).click();
       await page.waitForURL('**/sales');
+      await field('Search sales').waitFor();
       await visible(single.invoiceNumber);
       console.log('PASS daily dashboard 4 bills, 5415 paise, sales history handoff');
 
@@ -868,6 +872,7 @@ test(
       await snap('combined-item');
       const [created] = await observe('/stock/import', () => click('Save item'));
       await page.waitForURL('**/inventory/' + created.medicineId);
+      await btn('Add opening stock').waitFor();
       assert.deepEqual(writes(), [['POST', '/api/stock/import', 200]]);
       assert.equal(await page.getByRole('dialog').count(), 0);
       const saved = await visit('inventory/' + created.medicineId);
@@ -889,6 +894,7 @@ test(
       await field('Add opening stock now').uncheck();
       const empty = await observe('/medicines', () => click('Save item'));
       await page.waitForURL('**/inventory/' + empty.id);
+      await btn('Add opening stock').waitFor();
       assert.equal(await page.getByRole('dialog').count(), 0);
       assert.equal((await visit('inventory/' + empty.id)).batches.some((b) => b.medicineId === empty.id), false);
       console.log('PASS Add item pricing, validation, single POST, pack-only, leap month, stock and mobile skip');
