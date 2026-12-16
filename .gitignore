@@ -33,3 +33,4 @@ dist-ssr
 # Local verification output
 /dist-cross/
 /evidence/
+/public/ocr/

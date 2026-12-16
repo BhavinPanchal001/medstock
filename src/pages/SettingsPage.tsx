@@ -2,12 +2,7 @@ import { showError } from '@/services/api';
 import { useState } from 'react';
 import { DatabaseBackup, Moon, Printer, RefreshCw, Save, Sun } from 'lucide-react';
 import { toast } from 'sonner';
-import {
-  Button,
-  Card,
-  Input,
-  SectionHeader,
-} from '@/components/ui/Primitives';
+import { Button, Card, Input, SectionHeader } from '@/components/ui/Primitives';
 import { usePharmacyStore } from '@/store/usePharmacyStore';
 import { useThemeStore } from '@/store/useThemeStore';
 
@@ -43,20 +38,25 @@ export function SettingsPage() {
         <div className="pt-1">
           <Button
             onClick={async () => {
-                try {
-              await updateStoreProfile({
-                ...snapshot.storeProfile,
-                name: name.trim(),
-                address: address.trim(),
-                gstin: gstin.trim(),
-                drugLicenceNo: dl.trim(),
-              }, {
-                ...snapshot.settings,
-                invoicePrefix: prefix.trim(),
-              });
-              toast.success('Store profile & settings saved.');
-            } catch(error) { showError(error); }
-              }}
+              try {
+                await updateStoreProfile(
+                  {
+                    ...snapshot.storeProfile,
+                    name: name.trim(),
+                    address: address.trim(),
+                    gstin: gstin.trim(),
+                    drugLicenceNo: dl.trim(),
+                  },
+                  {
+                    ...snapshot.settings,
+                    invoicePrefix: prefix.trim(),
+                  },
+                );
+                toast.success('Store profile & settings saved.');
+              } catch (error) {
+                showError(error);
+              }
+            }}
           >
             <Save className="w-4 h-4" /> Save Store Profile
           </Button>
@@ -64,44 +64,40 @@ export function SettingsPage() {
       </Card>
 
       <Card className="p-4 sm:p-5 space-y-4">
-        <h3 className="text-base font-bold text-[#172B36]">
-          Billing & Hardware Preferences
-        </h3>
+        <h3 className="text-base font-bold text-[#172B36]">Billing & Hardware Preferences</h3>
         <Input
           label="Invoice Number Prefix"
           value={prefix}
           onChange={(e) => setPrefix(e.target.value)}
         />
         <label className="flex items-center justify-between gap-3 py-1 cursor-pointer">
-          <span className="text-sm font-medium text-[#172B36]">
-            Auto-select FEFO Batch in POS
-          </span>
+          <span className="text-sm font-medium text-[#172B36]">Auto-select FEFO Batch in POS</span>
           <input
             type="checkbox"
             checked={snapshot.settings.autoFefoSelection}
             onChange={(e) =>
-              updateSettings({ ...snapshot.settings, autoFefoSelection: e.target.checked }).catch(showError)
+              updateSettings({ ...snapshot.settings, autoFefoSelection: e.target.checked }).catch(
+                showError,
+              )
             }
             className="w-4 h-4 accent-[#0F766E]"
           />
         </label>
         <label className="flex items-center justify-between gap-3 py-1 cursor-pointer">
-          <span className="text-sm font-medium text-[#172B36]">
-            Show GST Breakup on Receipt
-          </span>
+          <span className="text-sm font-medium text-[#172B36]">Show GST Breakup on Receipt</span>
           <input
             type="checkbox"
             checked={snapshot.settings.printGstBreakup}
             onChange={(e) =>
-              updateSettings({ ...snapshot.settings, printGstBreakup: e.target.checked }).catch(showError)
+              updateSettings({ ...snapshot.settings, printGstBreakup: e.target.checked }).catch(
+                showError,
+              )
             }
             className="w-4 h-4 accent-[#0F766E]"
           />
         </label>
         <div className="flex items-center justify-between gap-3 py-1">
-          <span className="text-sm font-medium text-[#172B36]">
-            Appearance Theme
-          </span>
+          <span className="text-sm font-medium text-[#172B36]">Appearance Theme</span>
           <Button type="button" variant="outline" size="sm" onClick={toggleTheme}>
             {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             {theme === 'dark' ? 'Light mode' : 'Dark mode'}
@@ -111,17 +107,13 @@ export function SettingsPage() {
         <div className="border-t border-[#E2E8F0] pt-4 flex flex-wrap gap-2">
           <Button
             variant="outline"
-            onClick={() =>
-              toast.info('Thermal printer integration is deferred to production.')
-            }
+            onClick={() => toast.info('Thermal printer integration is deferred to production.')}
           >
             <Printer className="w-4 h-4" /> Test Printer (Demo)
           </Button>
           <Button
             variant="outline"
-            onClick={() =>
-              toast.info('Backups are managed on the database server.')
-            }
+            onClick={() => toast.info('Backups are managed on the database server.')}
           >
             <DatabaseBackup className="w-4 h-4" /> Backup Data (Demo)
           </Button>

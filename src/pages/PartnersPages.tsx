@@ -107,14 +107,16 @@ export function SuppliersPage() {
               </Button>
               <Button
                 onClick={async () => {
-                try {
-                  const paise = Math.round((Number.parseFloat(amountRupees) || 0) * 100);
-                  if (paise <= 0) return;
-                  await recordSupplierPayment(payTarget.id, paise);
-                  setPayTarget(null);
-                  toast.success('Supplier payment recorded.');
-                } catch(error) { showError(error); }
-              }}
+                  try {
+                    const paise = Math.round((Number.parseFloat(amountRupees) || 0) * 100);
+                    if (paise <= 0) return;
+                    await recordSupplierPayment(payTarget.id, paise);
+                    setPayTarget(null);
+                    toast.success('Supplier payment recorded.');
+                  } catch (error) {
+                    showError(error);
+                  }
+                }}
               >
                 Confirm Payment
               </Button>
@@ -206,11 +208,13 @@ export function CustomersPage() {
                 variant="outline"
                 size="sm"
                 onClick={async () => {
-                try {
-                  await recordCustomerPayment(c.id, c.creditBalancePaise);
-                  toast.success(`Cleared credit balance for ${c.name}.`);
-                } catch(error) { showError(error); }
-              }}
+                  try {
+                    await recordCustomerPayment(c.id, c.creditBalancePaise);
+                    toast.success(`Cleared credit balance for ${c.name}.`);
+                  } catch (error) {
+                    showError(error);
+                  }
+                }}
               >
                 Settle Credit
               </Button>
@@ -236,20 +240,22 @@ export function CustomersPage() {
             <Button
               onClick={async () => {
                 try {
-                if (!name.trim()) return;
-                await upsertCustomer({
-                  id: `cust_${Date.now()}`,
-                  storeId: snapshot.storeProfile.storeId,
-                  name: name.trim(),
-                  phone: phone.trim() || '—',
-                  address: address.trim(),
-                  creditBalancePaise: 0,
-                  totalPurchasesPaise: 0,
-                  isWalkIn: false,
-                });
-                setAddOpen(false);
-                toast.success('Customer added.');
-              } catch(error) { showError(error); }
+                  if (!name.trim()) return;
+                  await upsertCustomer({
+                    id: `cust_${Date.now()}`,
+                    storeId: snapshot.storeProfile.storeId,
+                    name: name.trim(),
+                    phone: phone.trim() || '—',
+                    address: address.trim(),
+                    creditBalancePaise: 0,
+                    totalPurchasesPaise: 0,
+                    isWalkIn: false,
+                  });
+                  setAddOpen(false);
+                  toast.success('Customer added.');
+                } catch (error) {
+                  showError(error);
+                }
               }}
             >
               Save

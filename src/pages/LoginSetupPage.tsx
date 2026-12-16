@@ -6,10 +6,10 @@ import { usePharmacyStore } from '@/store/usePharmacyStore';
 import { useThemeStore } from '@/store/useThemeStore';
 
 export function LoginSetupPage() {
-  const login = usePharmacyStore(s=>s.loginAs);
-  const [phone,setPhone]=useState('');
-  const [password,setPassword]=useState('');
-  const [pending,setPending]=useState(false);
+  const login = usePharmacyStore((s) => s.loginAs);
+  const [phone, setPhone] = useState('');
+  const [password, setPassword] = useState('');
+  const [pending, setPending] = useState(false);
   const theme = useThemeStore((s) => s.theme);
   const toggleTheme = useThemeStore((s) => s.toggleTheme);
 
@@ -22,9 +22,7 @@ export function LoginSetupPage() {
               <Pill className="w-6 h-6" />
             </div>
             <div>
-              <h1 className="text-xl sm:text-2xl font-bold text-[#172B36]">
-                MedStock Pharmacy SaaS
-              </h1>
+              <h1 className="text-xl sm:text-2xl font-bold text-[#172B36]">MedStock Pharmacy SaaS</h1>
               <p className="text-xs sm:text-sm text-[#64748B]">
                 Retail Medical Store Billing, Rack Finder & Inventory
               </p>
@@ -50,25 +48,50 @@ export function LoginSetupPage() {
         <div className="flex items-start gap-2.5 p-3.5 rounded-xl bg-[#F0F9FF] border border-[#0369A1]/20 text-xs sm:text-sm text-[#172B36]">
           <Info className="w-4 h-4 text-[#0369A1] shrink-0 mt-0.5" />
           <span>
-            Sign in with your staff phone number and password. Store setup is available in Settings after sign-in.
+            Sign in with your staff phone number and password. Store setup is available in Settings after
+            sign-in.
           </span>
         </div>
 
-        <form className="space-y-3" onSubmit={async event=>{
-          event.preventDefault();
-          if(pending) return;
-          setPending(true);
-          try { await login(phone.trim(),password); }
-          catch(error){ toast.error(error instanceof Error?error.message:'Sign-in failed'); }
-          finally{setPending(false);}
-        }}>
+        <form
+          className="space-y-3"
+          onSubmit={async (event) => {
+            event.preventDefault();
+            if (pending) return;
+            setPending(true);
+            try {
+              await login(phone.trim(), password);
+            } catch (error) {
+              toast.error(error instanceof Error ? error.message : 'Sign-in failed');
+            } finally {
+              setPending(false);
+            }
+          }}
+        >
           <h2 className="text-sm font-bold text-[#172B36]">Staff sign-in</h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <Input label="Phone" autoComplete="username" type="tel" required value={phone} onChange={e=>setPhone(e.target.value)}/>
-            <Input label="Password" type="password" autoComplete="current-password" required value={password} onChange={e=>setPassword(e.target.value)}/>
+            <Input
+              label="Phone"
+              autoComplete="username"
+              type="tel"
+              required
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+            />
+            <Input
+              label="Password"
+              type="password"
+              autoComplete="current-password"
+              required
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
           </div>
           <div className="flex justify-end pt-1">
-            <Button type="submit" size="lg" disabled={pending}>{pending?'Signing in…':'Sign in'}<ArrowRight className="w-4 h-4"/></Button>
+            <Button type="submit" size="lg" disabled={pending}>
+              {pending ? 'Signing in…' : 'Sign in'}
+              <ArrowRight className="w-4 h-4" />
+            </Button>
           </div>
         </form>
       </Card>

@@ -34,12 +34,7 @@ export function StaffPage() {
                 <div className="text-base font-bold text-[#172B36]">{member.name}</div>
                 <div className="text-xs text-[#64748B]">{member.phone}</div>
               </div>
-              <StatusBadge
-                label={member.role.toUpperCase()}
-                icon={ShieldCheck}
-                tone="info"
-                compact
-              />
+              <StatusBadge label={member.role.toUpperCase()} icon={ShieldCheck} tone="info" compact />
             </div>
 
             <div className="border-t border-[#E2E8F0] pt-3 flex flex-wrap gap-2">
@@ -48,20 +43,22 @@ export function StaffPage() {
                 return (
                   <button
                     key={p.key}
-                    disabled={member.role==='owner'}
+                    disabled={member.role === 'owner'}
                     type="button"
                     onClick={async () => {
-                try {
-                      await updateStaffMember({
-                        ...member,
-                        permissions: {
-                          ...member.permissions,
-                          [p.key]: !allowed,
-                        },
-                      });
-                      toast.success(`Updated ${p.label} for ${member.name}.`);
-                    } catch(error) { showError(error); }
-              }}
+                      try {
+                        await updateStaffMember({
+                          ...member,
+                          permissions: {
+                            ...member.permissions,
+                            [p.key]: !allowed,
+                          },
+                        });
+                        toast.success(`Updated ${p.label} for ${member.name}.`);
+                      } catch (error) {
+                        showError(error);
+                      }
+                    }}
                     className={cn(
                       'min-h-[44px] sm:min-h-0 px-3 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer transition-colors',
                       allowed

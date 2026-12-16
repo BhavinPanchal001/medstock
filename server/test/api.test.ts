@@ -7,6 +7,9 @@ import { connect, migrate } from '../src/db.ts';
 import { setup } from '../src/auth.ts';
 import { startBrowser } from './ui.ts';
 import { once } from 'node:events';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import express from 'express';
 
 if (!process.env.TEST_DATABASE_URL)
   throw Error('Set TEST_DATABASE_URL for PostgreSQL integration tests.');
@@ -20,6 +23,7 @@ let server: Server,
   token = '';
 const password = randomUUID();
 const owner = { phone: '9000000001', password };
+const routeResults = new Map<string, Set<number>>();
 const browserMode = !!process.env.BROWSER_BIN;
 let ui: Awaited<ReturnType<typeof startBrowser>> | undefined;
 async function request(
@@ -105,7 +109,21 @@ before(async () => {
   await migrate(pool);
   await setup(pool, { OWNER_PASSWORD: password, OWNER_PHONE: owner.phone });
   if (browserMode) ui = await startBrowser();
-  server = createApp(pool).listen(0, '127.0.0.1');
+  const app = express();
+  app.use((req, res, next) => {
+    const path = req.path;
+    res.once('finish', () => {
+      if (req.method === 'OPTIONS') return;
+      const parts = path.split('/');
+      if (parts[3] && !['auth', 'purchase-bill'].includes(parts[2])) parts[3] = ':id';
+      const key = req.method + ' ' + parts.join('/');
+      if (!routeResults.has(key)) routeResults.set(key, new Set());
+      routeResults.get(key)!.add(res.statusCode);
+    });
+    next();
+  });
+  app.use(createApp(pool));
+  server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const address = server.address();
   assert(address && typeof address === 'object');
@@ -118,6 +136,15 @@ after(async () => {
   await pool.end();
   await admin.query('DROP SCHEMA ' + schema + ' CASCADE');
   await admin.end();
+  if (process.env.EVIDENCE_DIR) {
+    const dir = resolve(process.env.EVIDENCE_DIR);
+    await mkdir(dir, { recursive: true });
+    const lines = [...routeResults]
+      .map(([path, codes]) => path + ' ' + [...codes].sort().join(','))
+      .sort();
+    await writeFile(resolve(dir, 'api-routes.txt'), lines.join('\n') + '\n');
+    console.log('Observed API method/path combinations', lines.length);
+  }
 });
 test('purchase, free units, GST, stock, credit sale, customer payment, returns and audit trail', async () => {
   const { purchase, customer, medicine, supplier } = await fixture();
@@ -518,4 +545,39 @@ test('purchase and draft consumption commit or roll back together', async () => 
   assert.equal((await call('/purchases', input, 200, 'post-draft')).id, posted.id);
   assert.deepEqual(await call('/drafts'), []);
   await call('/purchases', input, 409);
+});
+test('pharmacist grants, pagination, invalid dates, missing invoice and rejected writes leave no audit', async () => {
+  const pharmacist = await call('/staff', {
+    name: 'Test pharmacist',
+    phone: '9000000027',
+    password,
+    role: 'pharmacist',
+    isActive: true,
+    permissions: {
+      billing: false,
+      discounts: false,
+      purchases: true,
+      reports: false,
+      expiryReturn: true,
+      inventoryAdjust: true,
+      staffSettings: true,
+    },
+  });
+  const session = (await call('/auth/login', { phone: pharmacist.phone, password })).token;
+  assert.equal((await call('/auth/me', undefined, 200, '', session)).role, 'pharmacist');
+  const before = await pool.query('SELECT count(*) FROM audit');
+  for (const name of ['staff', 'sales', 'reports', 'customers', 'accounts', 'expenses', 'payments'])
+    await call('/' + name, undefined, 403, '', session);
+  await call('/staff/' + pharmacist.id, {}, 403, '', session, 'PUT');
+  await call('/sales/missing/return', reason, 404);
+  await call('/reports?from=2026-02-29', undefined, 422);
+  await call('/reports?from=2026-12-31&to=2026-01-01', undefined, 422);
+  await call('/medicines?offset=-1', undefined, 422);
+  await call('/sales?isReturned=unknown', undefined, 422);
+  assert.deepEqual((await pool.query('SELECT count(*) FROM audit')).rows, before.rows);
+  const rows = await call('/medicines?limit=2', undefined, 200, '', session);
+  assert.deepEqual(await call('/medicines?limit=1&offset=1'), rows.slice(1, 2));
+  assert.equal((await call('/workspace', undefined, 200, '', session)).customers.length, 0);
+  await call('/settings', await call('/settings'), 200, '', session, 'PUT');
+  await call('/auth/logout', {}, 200, '', session);
 });

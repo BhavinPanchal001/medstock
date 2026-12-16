@@ -384,25 +384,21 @@ export function createApp(pool: pg.Pool) {
     const data = s.draft.parse(body);
     permit(user, data.kind === 'purchase' ? 'purchases' : 'billing');
     const id = randomUUID();
-    await db.query('INSERT INTO drafts(id,staff_id,kind,data) VALUES($1,$2,$3,$4)', [
-      id,
-      user.id,
-      data.kind,
-      data,
-    ]);
-    return { id, data };
+    const result = await db.query(
+      'INSERT INTO drafts(id,staff_id,kind,data) VALUES($1,$2,$3,$4) RETURNING created_at',
+      [id, user.id, data.kind, data],
+    );
+    return { id, data, created_at: result.rows[0].created_at };
   });
   put('/drafts/:id', [], async ({ db, user, body, id }) => {
     const data = s.draft.parse(body);
     permit(user, data.kind === 'purchase' ? 'purchases' : 'billing');
-    const result = await db.query('UPDATE drafts SET data=$1 WHERE id=$2 AND staff_id=$3 AND kind=$4', [
-      data,
-      id,
-      user.id,
-      data.kind,
-    ]);
+    const result = await db.query(
+      'UPDATE drafts SET data=$1 WHERE id=$2 AND staff_id=$3 AND kind=$4 RETURNING created_at',
+      [data, id, user.id, data.kind],
+    );
     check(result.rowCount, 'Draft not found', 404);
-    return { id, data };
+    return { id, data, created_at: result.rows[0].created_at };
   });
   route('delete', '/drafts/:id', [], async ({ db, id, user }) => {
     const result = await db.query('DELETE FROM drafts WHERE id=$1 AND staff_id=$2 RETURNING data', [

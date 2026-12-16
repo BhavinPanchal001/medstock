@@ -1,12 +1,6 @@
 import { useReport } from '@/hooks/useReport';
 import { useState } from 'react';
-import {
-  ArrowDownLeft,
-  ArrowUpRight,
-  Plus,
-  Receipt,
-  Wallet,
-} from 'lucide-react';
+import { ArrowDownLeft, ArrowUpRight, Plus, Receipt, Wallet } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   Button,
@@ -32,9 +26,15 @@ export function AccountsPage() {
   const [category, setCategory] = useState('Utilities');
   const [method, setMethod] = useState<PaymentMethod>('cash');
 
-  const {data,error}=useReport('/accounts');
-  if(!data) return <div role="status">{error || 'Loading accounts…'}</div>;
-  const summary={cashRegister:data.cashBalancePaise,receivables:data.receivablesPaise,payables:data.payablesPaise,totalExpenses:data.expensePaise,byMethod:data.byMethod};
+  const { data, error } = useReport('/accounts');
+  if (!data) return <div role="status">{error || 'Loading accounts…'}</div>;
+  const summary = {
+    cashRegister: data.cashBalancePaise,
+    receivables: data.receivablesPaise,
+    payables: data.payablesPaise,
+    totalExpenses: data.expensePaise,
+    byMethod: data.byMethod,
+  };
 
   return (
     <div className="space-y-4">
@@ -107,9 +107,7 @@ export function AccountsPage() {
                 {e.category} • {formatDate(e.date)} • {e.paymentMethod.toUpperCase()}
               </div>
             </div>
-            <div className="text-sm font-bold text-[#DC2626]">
-              {formatPaise(e.amountPaise)}
-            </div>
+            <div className="text-sm font-bold text-[#DC2626]">{formatPaise(e.amountPaise)}</div>
           </Card>
         ))}
       </div>
@@ -162,21 +160,23 @@ export function AccountsPage() {
             <Button
               onClick={async () => {
                 try {
-                const amt = Math.round((Number.parseFloat(amountRupees) || 0) * 100);
-                if (!title.trim() || amt <= 0) return;
-                await addExpense({
-                  id: `exp_${Date.now()}`,
-                  storeId: snapshot.storeProfile.storeId,
-                  title: title.trim(),
-                  category,
-                  amountPaise: amt,
-                  paymentMethod: method,
-                  date: businessDay(),
-                  note: '',
-                });
-                setExpenseOpen(false);
-                toast.success('Expense recorded.');
-              } catch(error) { showError(error); }
+                  const amt = Math.round((Number.parseFloat(amountRupees) || 0) * 100);
+                  if (!title.trim() || amt <= 0) return;
+                  await addExpense({
+                    id: `exp_${Date.now()}`,
+                    storeId: snapshot.storeProfile.storeId,
+                    title: title.trim(),
+                    category,
+                    amountPaise: amt,
+                    paymentMethod: method,
+                    date: businessDay(),
+                    note: '',
+                  });
+                  setExpenseOpen(false);
+                  toast.success('Expense recorded.');
+                } catch (error) {
+                  showError(error);
+                }
               }}
             >
               Save

@@ -113,3 +113,13 @@ VITE_API_URL=http://127.0.0.1:18119/api npm run build -- --outDir dist-cross
 cd server
 UI_DIST=../dist-cross TEST_API_PORT=18119 npm test
 ```
+
+### Posting, recovery and image verification
+
+Draft creation and update return id, data and the database creation time in created_at. The held cart does not include a changing client timestamp in the request. The resumed bill uses the stored shelf and batch, and stock is revalidated when posted. Supply draftId on POST /purchases to consume an owned purchase draft in the same transaction as the receipt. A failure leaves that draft intact. Idempotency applies to requests with a supplied key and an identical body. A failed refresh after a confirmed commit produces a reload warning.
+
+The production browser tests make all business changes through rendered controls. They intercept responses, check PostgreSQL in read-only transactions and save a path and status trace without request bodies. Chromium runs local English OCR on a generated invoice and saves a print-media PDF of the reprint markup. The optional cloud response is simulated. Same-origin checks truncate a committed expense response. The separate-origin variant sends a gateway error. Both verify the original retry key and a single row.
+
+For the independent OCI filesystem check run bash test/oci-smoke.sh in this directory after npm ci. It needs a fresh loopback cluster with CREATEDB, PostgreSQL clients, Linux user namespaces, chroot, curl, skopeo and umoci. Use NODE_OCI for an existing local node:24-bookworm-slim image directory tagged base. Otherwise the script retrieves the base image. It verifies the Dockerfile checksum and assembles its steps into an OCI image, unpacks it and starts the entrypoint twice as uid 1000. This method does not exercise Docker's build engine, cgroups or container networking. The normal image build command from the project root is docker build -f server/Dockerfile -t medstock-local server. Only use disposable runtime configuration and database connections for tests.
+
+Run node test/tables.mjs from server with the same disposable test settings for the two local supplier table layouts. It checks the single-row quantity, batch, prices, review draft, discard and an inconsistent amount. No cloud provider is invoked. When EVIDENCE_DIR is set, npm test also saves api-routes.txt containing the observed request methods, normalized paths and statuses for the API tests.

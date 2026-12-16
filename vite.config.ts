@@ -4,38 +4,37 @@ import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
-
 export default defineConfig(({ mode }) => {
-
   return {
-  base: mode === 'production' ? '/medstock/' : '/',
-  plugins: [
-    react(),
+    base: mode === 'production' ? '/medstock/' : '/',
+    plugins: [
+      react(),
 
-    tailwindcss(),
-    VitePWA({
-      registerType: 'autoUpdate',
-      manifest: {
-        name: 'MedStock Pharmacy Management',
-        short_name: 'MedStock',
-        description: 'Retail Pharmacy Billing, Rack Finder & Inventory SaaS',
-        theme_color: '#0F766E',
-        background_color: '#F5F7FA',
-        display: 'standalone',
-        icons: [
-          {
-            src: 'vite.svg',
-            sizes: '192x192',
-            type: 'image/svg+xml',
-          },
-        ],
+      tailwindcss(),
+      VitePWA({
+        registerType: 'autoUpdate',
+        workbox: { globIgnores: ['**/ocr/**'], navigateFallbackDenylist: [/^\/api\//] },
+        manifest: {
+          name: 'MedStock Pharmacy Management',
+          short_name: 'MedStock',
+          description: 'Retail Pharmacy Billing, Rack Finder & Inventory SaaS',
+          theme_color: '#0F766E',
+          background_color: '#F5F7FA',
+          display: 'standalone',
+          icons: [
+            {
+              src: 'vite.svg',
+              sizes: '192x192',
+              type: 'image/svg+xml',
+            },
+          ],
+        },
+      }),
+    ],
+    resolve: {
+      alias: {
+        '@': path.resolve(__dirname, './src'),
       },
-    }),
-  ],
-  resolve: {
-    alias: {
-      '@': path.resolve(__dirname, './src'),
     },
-  },
   };
 });

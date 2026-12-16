@@ -7,11 +7,14 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "predev": "node scripts/ocr.mjs",
+    "prebuild": "node scripts/ocr.mjs"
   },
   "dependencies": {
     "@hookform/resolvers": "^7.0.10",
     "@tanstack/react-table": "^8.21.3",
+    "@tesseract.js-data/eng": "1.0.0",
     "clsx": "^2.1.1",
     "lucide-react": "^1.87.0",
     "react": "^19.3.1",

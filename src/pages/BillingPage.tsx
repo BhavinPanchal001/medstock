@@ -372,7 +372,7 @@ export function BillingPage() {
             try {
               await usePharmacyStore.getState().hold({
                 label: `${selectedCustomer.name} (${cart.length} items)`,
-                customer:selectedCustomer,lines:cart,heldAt:new Date().toISOString(),paymentMethod,discountRupees
+                customer:selectedCustomer,lines:cart,paymentMethod,discountRupees
               });
             } catch(error){showError(error);return;}
             setCash('');

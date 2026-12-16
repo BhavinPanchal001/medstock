@@ -23,35 +23,75 @@ import type {
   SyncStatus,
 } from '@/types/pharmacy';
 
-type Draft = {id:string; data:{label:string;kind:'bill'|'purchase';payload:Record<string,unknown>}};
-type Workspace=PharmacyDatabaseSnapshot & {activeStaffId:string};
-const empty:PharmacyDatabaseSnapshot={
-  storeProfile:{storeId:'',name:'',address:'',tagline:'',phone:'',gstin:'',drugLicenceNo:''},
-  settings:{invoicePrefix:'',defaultGstPercent:0,printGstBreakup:false,autoFefoSelection:true,thermalPaperWidth:'80mm',compactTables:false},
-  staff:[],medicines:[],batches:[],racks:[],locations:[],movements:[],customers:[],suppliers:[],sales:[],purchases:[],expenses:[],invoiceCounter:0,idCounter:0
+type Draft = {
+  created_at: string;
+  id: string;
+  data: { label: string; kind: 'bill' | 'purchase'; payload: Record<string, unknown> };
 };
-let generation=0;
-let draftQueue=Promise.resolve();
-let purchaseDraft:Draft|undefined;
-export function readPurchaseDraft(){ return purchaseDraft?.data.payload ?? {}; }
-export function autosave(payload:Record<string,unknown>|null){
-  const token=session();
-  const state=usePharmacyStore.getState();
-  const actor=state.snapshot.staff.find(s=>s.id===state.activeStaffId);
-  if(!actor || !(actor.role==='owner'||actor.permissions.purchases)) return;
-  draftQueue=draftQueue.catch(()=>{}).then(async()=>{
-    if(!token || token!==session()) return;
-    const id=purchaseDraft?.id;
-    if(!payload){
-      if(id) await write(state.activeStaffId,'/drafts/'+id,'DELETE');
-      purchaseDraft=undefined;
-    }else{
-      const data={kind:'purchase',label:'Purchase entry',payload};
-      if(JSON.stringify(payload)===JSON.stringify(readPurchaseDraft())) return;
-      const saved=await write<Draft>(state.activeStaffId,id?'/drafts/'+id:'/drafts',id?'PUT':'POST',data);
-      if(token===session()) purchaseDraft=saved;
-    }
-  });
+type Workspace = PharmacyDatabaseSnapshot & { activeStaffId: string };
+const empty: PharmacyDatabaseSnapshot = {
+  storeProfile: {
+    storeId: '',
+    name: '',
+    address: '',
+    tagline: '',
+    phone: '',
+    gstin: '',
+    drugLicenceNo: '',
+  },
+  settings: {
+    invoicePrefix: '',
+    defaultGstPercent: 0,
+    printGstBreakup: false,
+    autoFefoSelection: true,
+    thermalPaperWidth: '80mm',
+    compactTables: false,
+  },
+  staff: [],
+  medicines: [],
+  batches: [],
+  racks: [],
+  locations: [],
+  movements: [],
+  customers: [],
+  suppliers: [],
+  sales: [],
+  purchases: [],
+  expenses: [],
+  invoiceCounter: 0,
+  idCounter: 0,
+};
+let generation = 0;
+let draftQueue = Promise.resolve();
+let purchaseDraft: Draft | undefined;
+export function readPurchaseDraft() {
+  return purchaseDraft?.data.payload ?? {};
+}
+export function autosave(payload: Record<string, unknown> | null) {
+  const token = session();
+  const state = usePharmacyStore.getState();
+  const actor = state.snapshot.staff.find((s) => s.id === state.activeStaffId);
+  if (!actor || !(actor.role === 'owner' || actor.permissions.purchases)) return;
+  draftQueue = draftQueue
+    .catch(() => {})
+    .then(async () => {
+      if (!token || token !== session()) return;
+      const id = purchaseDraft?.id;
+      if (!payload) {
+        if (id) await write(state.activeStaffId, '/drafts/' + id, 'DELETE');
+        purchaseDraft = undefined;
+      } else {
+        const data = { kind: 'purchase', label: 'Purchase entry', payload };
+        if (JSON.stringify(payload) === JSON.stringify(readPurchaseDraft())) return;
+        const saved = await write<Draft>(
+          state.activeStaffId,
+          id ? '/drafts/' + id : '/drafts',
+          id ? 'PUT' : 'POST',
+          data,
+        );
+        if (token === session()) purchaseDraft = saved;
+      }
+    });
   draftQueue.catch(showError);
   return draftQueue;
 }
@@ -69,11 +109,11 @@ interface PharmacyStoreState {
   selectedRackSection: string;
 
   // Auth / Layout
-  loading:boolean;
-  loginAs:(phone:string,password:string)=>Promise<void>;
-  refresh:()=>Promise<void>;
-  hold:(cart:Omit<HeldCart,'id'>)=>Promise<void>;
-  resume:(id:string)=>Promise<void>;
+  loading: boolean;
+  loginAs: (phone: string, password: string) => Promise<void>;
+  refresh: () => Promise<void>;
+  hold: (cart: Omit<HeldCart, 'id' | 'heldAt'>) => Promise<void>;
+  resume: (id: string) => Promise<void>;
   logoutToSetup: () => void;
   toggleSidebar: () => void;
 
@@ -95,9 +135,9 @@ interface PharmacyStoreState {
   recordPurchase: (params: {
     supplierId: string;
     invoiceNumber: string;
-    invoiceDate:string;
-    terms:'cash'|'credit';
-    dueDate?:string;
+    invoiceDate: string;
+    terms: 'cash' | 'credit';
+    dueDate?: string;
     lines: PurchaseDraftLine[];
     roundOffPaise?: number;
     reconciliation?: PurchaseReconciliation;
@@ -106,7 +146,7 @@ interface PharmacyStoreState {
   adjustStock: (params: {
     batchId: string;
     sectionCode: string;
-    expectedQuantityBaseUnits:number;
+    expectedQuantityBaseUnits: number;
     newQuantityBaseUnits: number;
     reason: string;
   }) => Promise<void>;
@@ -126,59 +166,104 @@ interface PharmacyStoreState {
   recordSupplierPayment: (supplierId: string, amountPaise: number) => Promise<void>;
   addExpense: (expense: ExpenseRecord) => Promise<void>;
   updateStaffMember: (member: StaffMember) => Promise<void>;
-  updateStoreProfile: (profile: StoreProfile, settings:AppSettings) => Promise<void>;
+  updateStoreProfile: (profile: StoreProfile, settings: AppSettings) => Promise<void>;
   updateSettings: (settings: AppSettings) => Promise<void>;
   resetDemoData: () => void;
 }
 
-function clearSession(){
+function clearSession() {
   generation++;
   setSession();
-  purchaseDraft=undefined;
-  draftQueue=Promise.resolve();
+  purchaseDraft = undefined;
+  draftQueue = Promise.resolve();
   useBillingDraft.getState().reset();
-  usePharmacyStore.setState({snapshot:empty,isLoggedIn:false,loading:false,activeStaffId:'',finderQuery:'',selectedFinderMedId:'',expiryFilterBucket:'all',selectedRackSection:''});
+  usePharmacyStore.setState({
+    snapshot: empty,
+    isLoggedIn: false,
+    loading: false,
+    activeStaffId: '',
+    finderQuery: '',
+    selectedFinderMedId: '',
+    expiryFilterBucket: 'all',
+    selectedRackSection: '',
+  });
 }
-async function refresh(){
-  const current=++generation;
-  const snapshot=await api<Workspace>('/workspace');
-  if(current!==generation) return;
-  usePharmacyStore.setState({snapshot,activeStaffId:snapshot.activeStaffId});
+async function refresh() {
+  const current = ++generation;
+  const snapshot = await api<Workspace>('/workspace');
+  if (current !== generation) return;
+  usePharmacyStore.setState({ snapshot, activeStaffId: snapshot.activeStaffId });
 }
-async function restore(){
-  const token=session();
-  const [snapshot,drafts]=await Promise.all([api<Workspace>('/workspace'),api<Draft[]>('/drafts')]);
-  if(!token||token!==session()) return;
-  purchaseDraft=drafts.find(d=>d.data.kind==='purchase' && d.data.label==='Purchase entry');
-  const held=drafts.filter(d=>d.data.kind==='bill' && Array.isArray(d.data.payload.lines) && d.data.payload.customer);
-  useBillingDraft.getState().setHeldCarts(held.map(d=>({...d.data.payload,id:d.id,label:d.data.label} as HeldCart)));
-  usePharmacyStore.setState({snapshot,isLoggedIn:true,loading:false,activeStaffId:snapshot.activeStaffId});
+async function restore() {
+  const token = session();
+  const [snapshot, drafts] = await Promise.all([api<Workspace>('/workspace'), api<Draft[]>('/drafts')]);
+  if (!token || token !== session()) return;
+  purchaseDraft = drafts.find((d) => d.data.kind === 'purchase' && d.data.label === 'Purchase entry');
+  const held = drafts.filter(
+    (d) => d.data.kind === 'bill' && Array.isArray(d.data.payload.lines) && d.data.payload.customer,
+  );
+  useBillingDraft
+    .getState()
+    .setHeldCarts(
+      held.map(
+        (d) => ({ ...d.data.payload, id: d.id, label: d.data.label, heldAt: d.created_at }) as HeldCart,
+      ),
+    );
+  usePharmacyStore.setState({
+    snapshot,
+    isLoggedIn: true,
+    loading: false,
+    activeStaffId: snapshot.activeStaffId,
+  });
 }
-let saving=false;
-async function save<T=void>(path:string,data:unknown,method='POST'):Promise<T>{
-  if(saving) throw Error('Wait for the current save to finish');
-  saving=true;
-  try{
-    const result=await write<T>(usePharmacyStore.getState().activeStaffId,path,method,data);
-    try { await refresh(); }
-    catch { toast.warning('Saved. Reload to refresh the latest data.'); }
+let saving = false;
+async function save<T = void>(path: string, data: unknown, method = 'POST'): Promise<T> {
+  if (saving) throw Error('Wait for the current save to finish');
+  saving = true;
+  try {
+    const result = await write<T>(usePharmacyStore.getState().activeStaffId, path, method, data);
+    try {
+      await refresh();
+    } catch {
+      toast.warning('Saved. Reload to refresh the latest data.');
+    }
     return result;
-  }finally{saving=false;}
+  } finally {
+    saving = false;
+  }
 }
 
-export const usePharmacyStore = create<PharmacyStoreState>((set,get)=>({
-  snapshot:empty,isLoggedIn:false,loading:!!session(),activeStaffId:'',sidebarCollapsed:false,syncStatus:'synced',
-  expiryFilterBucket:'all',finderQuery:'',selectedFinderMedId:'',selectedRackSection:'A-01-01',
-  loginAs: async(phone,password)=>{
-    const result=await api<{token:string}>('/auth/login','POST',{phone,password});
+export const usePharmacyStore = create<PharmacyStoreState>((set, get) => ({
+  snapshot: empty,
+  isLoggedIn: false,
+  loading: !!session(),
+  activeStaffId: '',
+  sidebarCollapsed: false,
+  syncStatus: 'synced',
+  expiryFilterBucket: 'all',
+  finderQuery: '',
+  selectedFinderMedId: '',
+  selectedRackSection: 'A-01-01',
+  loginAs: async (phone, password) => {
+    const result = await api<{ token: string }>('/auth/login', 'POST', { phone, password });
     setSession(result.token);
-    try { await restore(); }catch(error){clearSession();throw error;}
+    try {
+      await restore();
+    } catch (error) {
+      clearSession();
+      throw error;
+    }
   },
   refresh,
-  logoutToSetup:async()=>{
-    try{await draftQueue.catch(()=>{});await api('/auth/logout','POST',{});}
-    catch{toast.warning('Local sign-out only. Server logout could not be confirmed.');}
-    finally{clearSession();}
+  logoutToSetup: async () => {
+    try {
+      await draftQueue.catch(() => {});
+      await api('/auth/logout', 'POST', {});
+    } catch {
+      toast.warning('Local sign-out only. Server logout could not be confirmed.');
+    } finally {
+      clearSession();
+    }
   },
   toggleSidebar: () => set((s) => ({ sidebarCollapsed: !s.sidebarCollapsed })),
 
@@ -190,45 +275,79 @@ export const usePharmacyStore = create<PharmacyStoreState>((set,get)=>({
     })),
   setSelectedRackSection: (code) => set({ selectedRackSection: code }),
 
-  hold:async(cart)=>{
-    const result=await write<Draft>(get().activeStaffId,'/drafts','POST',{kind:'bill',label:cart.label,payload:cart});
-    useBillingDraft.getState().setHeldCarts(list=>[{...cart,id:result.id},...list]);
+  hold: async (cart) => {
+    const result = await write<Draft>(get().activeStaffId, '/drafts', 'POST', {
+      kind: 'bill',
+      label: cart.label,
+      payload: cart,
+    });
+    useBillingDraft
+      .getState()
+      .setHeldCarts((list) => [{ ...cart, id: result.id, heldAt: result.created_at }, ...list]);
   },
-  resume:async(id)=>{
-    await write(get().activeStaffId,'/drafts/'+id,'DELETE');
-    useBillingDraft.getState().setHeldCarts(list=>list.filter(item=>item.id!==id));
+  resume: async (id) => {
+    await write(get().activeStaffId, '/drafts/' + id, 'DELETE');
+    useBillingDraft.getState().setHeldCarts((list) => list.filter((item) => item.id !== id));
   },
-  completeSale:({customer,items,...rest})=>save<SaleInvoice>('/sales',{...rest,customerId:customer.id,
-    items:items.map(({medicineId,batchId,sectionCode,unitType,quantity,discountPercent})=>({medicineId,batchId,sectionCode,unitType,quantity,discountPercent}))}),
-  returnSaleInvoice:(id,reason)=>save('/sales/'+id+'/return',{reason}),
-  recordPurchase:async(input)=>{
+  completeSale: ({ customer, items, ...rest }) =>
+    save<SaleInvoice>('/sales', {
+      ...rest,
+      customerId: customer.id,
+      items: items.map(({ medicineId, batchId, sectionCode, unitType, quantity, discountPercent }) => ({
+        medicineId,
+        batchId,
+        sectionCode,
+        unitType,
+        quantity,
+        discountPercent,
+      })),
+    }),
+  returnSaleInvoice: (id, reason) => save('/sales/' + id + '/return', { reason }),
+  recordPurchase: async (input) => {
     await draftQueue;
-    const receipt=await save<PurchaseInvoice>('/purchases',{...input,draftId:purchaseDraft?.id});
-    purchaseDraft=undefined;
+    const receipt = await save<PurchaseInvoice>('/purchases', { ...input, draftId: purchaseDraft?.id });
+    purchaseDraft = undefined;
     return receipt;
   },
-  returnPurchaseInvoice:(id,reason)=>save('/purchases/'+id+'/return',{reason}),
-  addOpeningStock:entry=>save('/stock/opening',entry),
-  importStockItems:entries=>save('/stock/import',{entries}),
-  adjustStock:data=>save('/stock/adjust',data),
-  moveStock:data=>save('/stock/transfer',data),
-  quarantineBatch:(id,reason)=>save('/batches/'+id+'/quarantine',{reason}),
-  returnExpiredBatchToSupplier:(id,reason)=>save('/batches/'+id+'/supplier-return',{reason}),
-  upsertMedicine:({id,storeId:_,...data})=>get().snapshot.medicines.some(m=>m.id===id)
-    ?save<Medicine>('/medicines/'+id,data,'PUT'):save<Medicine>('/medicines',data),
-  upsertRack:rack=>get().snapshot.racks.some(r=>r.code===rack.code)?save('/racks/'+rack.code,rack,'PUT'):save('/racks',rack),
-  addSupplier:({id,storeId:_,outstandingPaise:_balance,...data})=>get().snapshot.suppliers.some(s=>s.id===id)
-    ?save<Supplier>('/suppliers/'+id,data,'PUT'):save<Supplier>('/suppliers',data),
-  upsertCustomer:({id,name,phone,address})=>get().snapshot.customers.some(c=>c.id===id)
-    ?save<Customer>('/customers/'+id,{name,phone,address},'PUT'):save<Customer>('/customers',{name,phone,address}),
-  recordCustomerPayment:(id,amountPaise)=>save('/customers/'+id+'/payments',{amountPaise}),
-  recordSupplierPayment:(id,amountPaise)=>save('/suppliers/'+id+'/payments',{amountPaise}),
-  addExpense:({id:_,storeId:_store,...data})=>save('/expenses',data),
-  updateStaffMember:({id,...data})=>save('/staff/'+id,data,'PUT'),
-  updateStoreProfile:({storeId:_,...profile},settings)=>save('/configuration',{profile,settings},'PUT'),
-  updateSettings:data=>save('/settings',data,'PUT'),
-  resetDemoData:()=>localStorage.removeItem('medstock_pharmacy_demo_v1'),
+  returnPurchaseInvoice: (id, reason) => save('/purchases/' + id + '/return', { reason }),
+  addOpeningStock: (entry) => save('/stock/opening', entry),
+  importStockItems: (entries) => save('/stock/import', { entries }),
+  adjustStock: (data) => save('/stock/adjust', data),
+  moveStock: (data) => save('/stock/transfer', data),
+  quarantineBatch: (id, reason) => save('/batches/' + id + '/quarantine', { reason }),
+  returnExpiredBatchToSupplier: (id, reason) => save('/batches/' + id + '/supplier-return', { reason }),
+  upsertMedicine: ({ id, storeId: _storeId, ...data }) =>
+    get().snapshot.medicines.some((m) => m.id === id)
+      ? save<Medicine>('/medicines/' + id, data, 'PUT')
+      : save<Medicine>('/medicines', data),
+  upsertRack: (rack) =>
+    get().snapshot.racks.some((r) => r.code === rack.code)
+      ? save('/racks/' + rack.code, rack, 'PUT')
+      : save('/racks', rack),
+  addSupplier: ({ id, storeId: _storeId, outstandingPaise: _balance, ...data }) =>
+    get().snapshot.suppliers.some((s) => s.id === id)
+      ? save<Supplier>('/suppliers/' + id, data, 'PUT')
+      : save<Supplier>('/suppliers', data),
+  upsertCustomer: ({ id, name, phone, address }) =>
+    get().snapshot.customers.some((c) => c.id === id)
+      ? save<Customer>('/customers/' + id, { name, phone, address }, 'PUT')
+      : save<Customer>('/customers', { name, phone, address }),
+  recordCustomerPayment: (id, amountPaise) => save('/customers/' + id + '/payments', { amountPaise }),
+  recordSupplierPayment: (id, amountPaise) => save('/suppliers/' + id + '/payments', { amountPaise }),
+  addExpense: ({ id: _id, storeId: _store, ...data }) => save('/expenses', data),
+  updateStaffMember: ({ id, ...data }) => save('/staff/' + id, data, 'PUT'),
+  updateStoreProfile: ({ storeId: _storeId, ...profile }, settings) =>
+    save('/configuration', { profile, settings }, 'PUT'),
+  updateSettings: (data) => save('/settings', data, 'PUT'),
+  resetDemoData: () => localStorage.removeItem('medstock_pharmacy_demo_v1'),
 }));
 
-window.addEventListener('medstock-expired',()=>{clearSession();toast.error('Session expired. Sign in again.');});
-if(session()) restore().catch(error=>{clearSession();showError(error);});
+window.addEventListener('medstock-expired', () => {
+  clearSession();
+  toast.error('Session expired. Sign in again.');
+});
+if (session())
+  restore().catch((error) => {
+    clearSession();
+    showError(error);
+  });

@@ -58,7 +58,7 @@ export function MedicineFinderPage() {
   const [destSection, setDestSection] = useState('');
   const [moveQty, setMoveQty] = useState('');
 
-  const now = useMemo(() => new Date(), []);
+  const [now] = useState(() => new Date());
   const batchMap = useMemo(
     () => new Map(snapshot.batches.map((b) => [b.id, b])),
     [snapshot.batches],

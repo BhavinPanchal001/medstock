@@ -10,3 +10,9 @@ The React 19 client uses the Node 24 and PostgreSQL API for store data, authenti
 4. The production client base path is `/medstock/`. Serve the static files there and rewrite client routes to index.html.
 
 See [workflow coverage](COVERAGE.md) and [API and browser verification](server/README.md#verification). Run tests only with synthetic data.
+
+## Client behavior
+
+Login and session restoration hydrate the store from the authenticated workspace and personal drafts. The client keeps its token and opaque retry identifiers in session storage. Writes refresh the workspace. A different till sees other staff changes on reload. A saved held bill survives sign-in, while an unheld cart remains local to the open app. Store information is edited in Settings after authentication. The legacy reset only removes the browser demo key.
+
+Local English OCR uses assets copied from locked npm packages by the build and development scripts. Serve the generated ocr directory beside the application under its configured base path. Service workers exclude OCR assets from precaching. Gemini requests use the authenticated API and require a separately configured server-side key. Review scan results before confirming a receipt.

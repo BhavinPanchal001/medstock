@@ -105,11 +105,10 @@ export function PurchasesPage() {
         .includes(medicineQuery.trim().toLowerCase()),
   );
 
-  useEffect(() => {
-    autosave(supplierId || invoiceNo || draftLines.length || scan
+  const draft = useMemo(() => supplierId || invoiceNo || draftLines.length || scan
       ? {terms,due,supplierId,invoiceNo,invoiceDate,lines:draftLines,scan,roundOff}
-      : null);
-  }, [terms,due,supplierId,invoiceNo,invoiceDate,draftLines,scan,roundOff]);
+      : null, [terms,due,supplierId,invoiceNo,invoiceDate,draftLines,scan,roundOff]);
+  useEffect(() => { autosave(draft); }, [draft]);
 
   function startLine(index = draftLines.length) {
     const line = draftLines[index];
@@ -1045,7 +1044,8 @@ export function PurchasesPage() {
               <Button
                 variant="outline"
                 disabled={editingIndex !== null}
-                onClick={() => {
+                onClick={async () => {
+                  try { await autosave(draft); } catch { return; }
                   setShowForm(false);
                   setParams({});
                 }}
