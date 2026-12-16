@@ -5,6 +5,7 @@ import type { Server } from 'node:http';
 import { createApp } from '../src/app.ts';
 import { connect, migrate } from '../src/db.ts';
 import { setup } from '../src/auth.ts';
+import { startBrowser, visit, receive, cashier } from './ui.ts';
 import { once } from 'node:events';
 
 if (!process.env.TEST_DATABASE_URL)
@@ -19,6 +20,22 @@ let server: Server,
   token = '';
 const password = randomUUID();
 const owner = { phone: '9000000001', password };
+const browserMode = !!process.env.BROWSER_BIN;
+let ui: Awaited<ReturnType<typeof startBrowser>> | undefined;
+async function request(
+  url: string,
+  options: { headers: Record<string, string>; method: string; body?: string },
+) {
+  if (!ui) return fetch(url, options);
+  const response = await ui.page.evaluate(
+    async ({ url, options }) => {
+      const r = await fetch(url, options);
+      return { status: r.status, payload: await r.text() };
+    },
+    { url, options },
+  );
+  return new Response(response.payload, { status: response.status });
+}
 async function call(
   path: string,
   body?: unknown,
@@ -30,7 +47,7 @@ async function call(
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (session) headers.Authorization = 'Bearer ' + session;
   if (key) headers['Idempotency-Key'] = key;
-  const response = await fetch(base + path, { headers, method, body: JSON.stringify(body) });
+  const response = await request(base + path, { headers, method, body: JSON.stringify(body) });
   const data = await response.json();
   assert.equal(response.status, status, path + ' ' + JSON.stringify(data).slice(0, 220));
   return data;
@@ -87,6 +104,7 @@ before(async () => {
   await migrate(pool);
   await migrate(pool);
   await setup(pool, { OWNER_PASSWORD: password, OWNER_PHONE: owner.phone });
+  if (browserMode) ui = await startBrowser();
   server = createApp(pool).listen(0, '127.0.0.1');
   await once(server, 'listening');
   const address = server.address();
@@ -95,6 +113,7 @@ before(async () => {
   token = (await call('/auth/login', owner)).token;
 });
 after(async () => {
+  await ui?.close();
   server?.close();
   await pool.end();
   await admin.query('DROP SCHEMA ' + schema + ' CASCADE');
@@ -147,7 +166,7 @@ test('concurrent tills cannot oversell or double-post a retry', async () => {
   const { purchase, medicine } = await fixture();
   await call('/purchases', purchase);
   const submit = async (key: string) =>
-    fetch(base + '/sales', {
+    request(base + '/sales', {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
@@ -351,3 +370,170 @@ test('shop settings, manual batch selection, prefix, print invoice and protected
   await call('/purchase-bill/gemini', {}, 401, '', '');
   if (!process.env.GEMINI_API_KEY) await call('/purchase-bill/gemini', {}, 503);
 });
+
+test('catalogue, store profile, inventory reads, movement log, draft updates and contact changes', async () => {
+  const { supplier, customer, medicine, purchase } = await fixture();
+  const put = (path: string, body: unknown) => call(path, body, 200, '', token, 'PUT');
+  await put('/store', { name: 'MedStock Test Store', phone: '9000000000' });
+  assert.equal((await call('/store')).name, 'MedStock Test Store');
+  await put('/customers/' + customer.id, { name: 'Updated buyer' });
+  await put('/suppliers/' + supplier.id, { name: 'Updated vendor', alias: 'Vendor A' });
+  await put('/medicines/' + medicine.id, { ...med, brandName: medicine.brandName, category: 'Test' });
+  const rack = { code: 'Z', name: 'Zone Z', shelves: 1, sectionsPerShelf: 2 };
+  await call('/racks', rack);
+  await put('/racks/Z', { ...rack, shelves: 2 });
+  const receipt = await call('/purchases', purchase);
+  const draft = await call('/drafts', { kind: 'purchase', label: 'Morning', payload: purchase });
+  await put('/drafts/' + draft.id, { ...draft.data, label: 'Evening' });
+  assert.equal((await call('/drafts'))[0].data.label, 'Evening');
+  await call('/drafts/' + draft.id, undefined, 200, '', token, 'DELETE');
+  assert.equal(receipt.supplierName, 'Updated vendor');
+  for (const name of [
+    'staff',
+    'suppliers',
+    'customers',
+    'racks',
+    'medicines',
+    'sales',
+    'purchases',
+    'batches',
+    'locations',
+    'movements',
+    'expenses',
+    'payments',
+  ]) {
+    const collection = await call('/' + name + '?limit=1');
+    if (collection.length)
+      assert.deepEqual(
+        await call('/' + name + '/' + (collection[0].id ?? collection[0].code)),
+        collection[0],
+      );
+  }
+  assert((await call('/inventory')).stock.length);
+  assert((await call('/dashboard')).daily.length === 7);
+});
+
+test(
+  'Chromium form and API agreement on purchase, held cart, POS, GST and quantity',
+  { skip: !browserMode },
+  async () => {
+    assert(ui);
+    const receipt = await receive(ui.page);
+    const sale = await cashier(ui.page);
+    const medicine = await call('/medicines', {
+      ...med,
+      brandName: 'Dolo 650',
+      unitsPerPack: 15,
+      stripsPerBox: 10,
+      gstPercent: 12,
+    });
+    const supplier = await call('/suppliers', { name: 'Browser Test' });
+    const purchase = await call('/purchases', {
+      supplierId: supplier.id,
+      invoiceNumber: 'UI-CHECK-1',
+      invoiceDate: receipt.invoiceDate,
+      terms: 'cash',
+      lines: [
+        {
+          medicineId: medicine.id,
+          batchNumber: 'BROWSER-TEST',
+          expiryDate: '2098-01-31',
+          paidPacks: 10,
+          freePacks: 1,
+          sectionCode,
+          purchaseRatePaisePerPack: 2400,
+          mrpPaisePerPack: 3400,
+          saleRatePaisePerPack: 3200,
+          gstPercent: 12,
+        },
+      ],
+    });
+    assert.equal(purchase.items[0].totalBaseUnits, receipt.items[0].totalBaseUnits);
+    const posted = await call('/sales', { ...bill(medicine.id), paymentMethod: 'upi' });
+    for (const key of ['subtotalPaise', 'totalPaise', 'gstPaise']) {
+      assert.equal(purchase[key], receipt[key], key);
+      assert.equal(posted[key], sale[key], key);
+    }
+    assert.equal(posted.items[0].baseUnitsDeducted, sale.items[0].baseUnitsDeducted);
+    assert.equal((await call('/locations?medicineId=' + medicine.id))[0].quantityBaseUnits, 150);
+    assert.deepEqual(ui.errors, []);
+  },
+);
+test('Chromium opens all 20 web routes without runtime exceptions', { skip: !browserMode }, async () => {
+  assert(ui);
+  const routes = [
+    '',
+    'billing',
+    'finder',
+    'medicines',
+    'inventory',
+    'inventory/med_dolo650',
+    'racks',
+    'purchases',
+    'purchases/returns',
+    'purchases/pur_01',
+    'expiry',
+    'sales',
+    'sales/returns',
+    'sales/inv_12',
+    'suppliers',
+    'customers',
+    'accounts',
+    'reports',
+    'staff',
+    'settings',
+  ];
+  for (const route of routes) {
+    await visit(ui.page, route);
+    const text = await ui.page.locator('main').innerText();
+    assert(!/not found|unexpected error|loading module/i.test(text), route + ' failed');
+  }
+  assert.deepEqual(ui.errors, []);
+});
+test(
+  'browser sends raw image to scanner and validates simulated provider responses',
+  { skip: !browserMode },
+  async (t) => {
+    assert(ui);
+    const original = process.env.GEMINI_API_KEY;
+    process.env.GEMINI_API_KEY = 'synthetic-test-only';
+    t.after(() => {
+      if (original === undefined) delete process.env.GEMINI_API_KEY;
+      else process.env.GEMINI_API_KEY = original;
+    });
+    const scan = { supplier: 'Demo', invoice: 'SCAN-1', date: '2026-01-01', total: '0', lines: [] };
+    let code = 200;
+    const provider = t.mock.method(globalThis, 'fetch', async (target: unknown, init: RequestInit) => {
+      assert.equal(String(target), 'https://generativelanguage.googleapis.com/v1beta/interactions');
+      assert.equal(JSON.parse(String(init.body)).input[1].mime_type, 'image/png');
+      return Response.json(
+        {
+          status: 'completed',
+          steps: [{ type: 'model_output', content: [{ type: 'text', text: JSON.stringify(scan) }] }],
+        },
+        { status: code },
+      );
+    });
+    const upload = () =>
+      ui!.page.evaluate(
+        async ({ base, token }) => {
+          const canvas = document.createElement('canvas');
+          canvas.width = canvas.height = 2;
+          const png = await new Promise<Blob>((resolve) =>
+            canvas.toBlob((b) => resolve(b!), 'image/png'),
+          );
+          const r = await fetch(base + '/purchase-bill/gemini', {
+            method: 'POST',
+            headers: { Authorization: 'Bearer ' + token },
+            body: png,
+          });
+          return { status: r.status, data: await r.json() };
+        },
+        { base, token },
+      );
+    assert.deepEqual(await upload(), { status: 200, data: scan });
+    code = 429;
+    assert.equal((await upload()).status, 429);
+    assert.equal(provider.mock.callCount(), 2);
+  },
+);

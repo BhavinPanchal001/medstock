@@ -95,3 +95,9 @@ Post to `/sales` to sell one strip for 1,050 paise, leaving 100 units.
 ## Verification
 
 Run `npm run check` in this folder. Set `TEST_DATABASE_URL` to a dedicated PostgreSQL database where the test user can create a schema. Run `npm test`. Tests create and drop a unique schema and exercise the HTTP server over loopback. Run `npm ci` and `npm run build` separately at the repository root for the existing web app.
+
+### Browser checks
+
+Build the client from the repository root first. In the server directory, set `TEST_DATABASE_URL` and set `BROWSER_BIN` to the absolute path to Chromium or Chrome, then run `npm test`. If `BROWSER_BIN` is unset, the HTTP tests run directly in Node and browser-only checks are skipped. Set `UI_DIST` to the absolute path of another MedStock production build for comparison.
+
+Browser mode launches a fresh Chromium context, serves the built demo and API on separate loopback ports, and sends requests from the browser with CORS enabled. It clicks through purchase entry, hold/resume and billing, compares results against separately posted API transactions, and smoke-tests all 20 application routes. The image test uploads a synthetic PNG and simulates only the upstream Gemini response. The tests disable service workers to avoid stale caches.
