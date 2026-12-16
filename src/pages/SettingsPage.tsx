@@ -1,3 +1,4 @@
+import { showError } from '@/services/api';
 import { useState } from 'react';
 import { DatabaseBackup, Moon, Printer, RefreshCw, Save, Sun } from 'lucide-react';
 import { toast } from 'sonner';
@@ -27,7 +28,7 @@ export function SettingsPage() {
   return (
     <div className="space-y-4 max-w-3xl">
       <SectionHeader
-        title="Store & Demo Settings"
+        title="Store Settings"
         subtitle="Configure store profile, billing preferences & demo data reset"
       />
 
@@ -41,20 +42,21 @@ export function SettingsPage() {
         </div>
         <div className="pt-1">
           <Button
-            onClick={() => {
-              updateStoreProfile({
+            onClick={async () => {
+                try {
+              await updateStoreProfile({
                 ...snapshot.storeProfile,
                 name: name.trim(),
                 address: address.trim(),
                 gstin: gstin.trim(),
                 drugLicenceNo: dl.trim(),
-              });
-              updateSettings({
+              }, {
                 ...snapshot.settings,
                 invoicePrefix: prefix.trim(),
               });
               toast.success('Store profile & settings saved.');
-            }}
+            } catch(error) { showError(error); }
+              }}
           >
             <Save className="w-4 h-4" /> Save Store Profile
           </Button>
@@ -63,7 +65,7 @@ export function SettingsPage() {
 
       <Card className="p-4 sm:p-5 space-y-4">
         <h3 className="text-base font-bold text-[#172B36]">
-          Billing & Hardware Preferences (Demo)
+          Billing & Hardware Preferences
         </h3>
         <Input
           label="Invoice Number Prefix"
@@ -78,7 +80,7 @@ export function SettingsPage() {
             type="checkbox"
             checked={snapshot.settings.autoFefoSelection}
             onChange={(e) =>
-              updateSettings({ ...snapshot.settings, autoFefoSelection: e.target.checked })
+              updateSettings({ ...snapshot.settings, autoFefoSelection: e.target.checked }).catch(showError)
             }
             className="w-4 h-4 accent-[#0F766E]"
           />
@@ -91,7 +93,7 @@ export function SettingsPage() {
             type="checkbox"
             checked={snapshot.settings.printGstBreakup}
             onChange={(e) =>
-              updateSettings({ ...snapshot.settings, printGstBreakup: e.target.checked })
+              updateSettings({ ...snapshot.settings, printGstBreakup: e.target.checked }).catch(showError)
             }
             className="w-4 h-4 accent-[#0F766E]"
           />
@@ -118,7 +120,7 @@ export function SettingsPage() {
           <Button
             variant="outline"
             onClick={() =>
-              toast.info('Dexie.js + encrypted cloud backup is deferred to production.')
+              toast.info('Backups are managed on the database server.')
             }
           >
             <DatabaseBackup className="w-4 h-4" /> Backup Data (Demo)
@@ -127,7 +129,7 @@ export function SettingsPage() {
             variant="danger"
             onClick={() => {
               resetDemoData();
-              toast.success('All demo data reset to initial 52-SKU fixtures.');
+              toast.success('Local demo removed. Store data is unchanged.');
             }}
           >
             <RefreshCw className="w-4 h-4" /> Reset Demo Dataset

@@ -18,7 +18,7 @@ export function OpeningStockForm({ medicine, onSave, onCancel, cancelLabel = 'Ca
   const batches = snapshot.batches.filter((batch) => batch.medicineId === medicine.id && !batch.returnedToSupplier);
   const sections = getAllSections(snapshot.racks);
 
-  function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const fields = new FormData(event.currentTarget);
     const read = (key: string) => String(fields.get(key) ?? '').trim();
@@ -43,7 +43,7 @@ export function OpeningStockForm({ medicine, onSave, onCancel, cancelLabel = 'Ca
     };
 
     try {
-      addOpeningStock(entry);
+      await addOpeningStock(entry);
       toast.success('Opening stock recorded.');
       onSave();
     } catch (error) {

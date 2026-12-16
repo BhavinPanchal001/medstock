@@ -1,5 +1,5 @@
 import { Picker } from '@/components/ui/Counter';
-import { remember, pref } from '@/utils/counter';
+import { showError } from '@/services/api';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowRight, Plus, Save, ScanLine, Trash2 } from 'lucide-react';
@@ -10,11 +10,11 @@ import { PurchaseBillScan } from '@/components/receiving/PurchaseBillScan';
 import { getAllSections, REVIEW_SECTION } from '@/services/pharmacySelectors';
 import { purchaseLineTotals, reconcilePurchaseTotals } from '@/services/purchaseTotals';
 import { printedPackCount, type ScannedPurchaseBill, type ScannedPurchaseLine } from '@/services/purchaseBillText';
-import { PURCHASE_DRAFT_KEY, usePharmacyStore } from '@/store/usePharmacyStore';
+import { autosave, readPurchaseDraft, usePharmacyStore } from '@/store/usePharmacyStore';
 import type { PurchaseDraftLine } from '@/types/pharmacy';
-import { formatDate, formatPaise } from '@/utils/formatters';
+import { businessDay as today, formatDate, formatPaise } from '@/utils/formatters';
 
-const scanPhotoKey = PURCHASE_DRAFT_KEY + '.photo';
+
 type Setup = 'medicine' | 'rack' | 'supplier';
 type Placement = { sectionCode: string; paid: string; free: string };
 
@@ -28,20 +28,7 @@ function readDraft(): {
   scan?: ScannedPurchaseBill | null;
   roundOff?: string;
 } {
-  try {
-    return JSON.parse(sessionStorage.getItem(PURCHASE_DRAFT_KEY) ?? '{}') ?? {};
-  } catch {
-    return {};
-  }
-}
-
-function today() {
-  const now = new Date();
-  return [
-    now.getFullYear(),
-    String(now.getMonth() + 1).padStart(2, '0'),
-    String(now.getDate()).padStart(2, '0'),
-  ].join('-');
+  return readPurchaseDraft();
 }
 
 export function PurchasesPage() {
@@ -55,31 +42,23 @@ export function PurchasesPage() {
   );
   const requestedInvoice = params.get('invoice');
   const [alias, setAlias] = useState(() =>
-    pref('alias.' + snapshot.storeProfile.storeId + '.' + initial.supplierId),
+    snapshot.suppliers.find(i=>i.id===initial.supplierId)?.alias ?? '',
   );
   const [terms, setTerms] = useState(initial.terms ?? 'Cash');
   const [due, setDue] = useState(initial.due ?? '');
   const [percent, setPercent] = useState(false);
   const [history, setHistory] = useState('');
   const [supplierId, changeSupplier] = useState(initial.supplierId ?? '');
-  const aliasKey = (id: string) => 'alias.' + snapshot.storeProfile.storeId + '.' + id;
   function setSupplierId(id: string) {
     changeSupplier(id);
-    setAlias(pref(aliasKey(id)));
+    setAlias(snapshot.suppliers.find(s=>s.id===id)?.alias ?? '');
   }
   const [invoiceNo, setInvoiceNo] = useState(initial.invoiceNo ?? '');
   const [invoiceDate, setInvoiceDate] = useState(initial.invoiceDate ?? today());
   const [draftLines, setDraftLines] = useState<PurchaseDraftLine[]>(initial.lines ?? []);
   const [scanOpen, setScanOpen] = useState(false);
   const [scan, setScan] = useState<ScannedPurchaseBill | null>(initial.scan ?? null);
-  const [scanPhoto, setScanPhoto] = useState(() => {
-    if (!initial.scan) return '';
-    try {
-      return sessionStorage.getItem(scanPhotoKey) ?? '';
-    } catch {
-      return '';
-    }
-  });
+  const [scanPhoto,setScanPhoto]=useState('');
   const [batchAndPackChecked, setBatchAndPackChecked] = useState('');
   const [reviewingScanRow, setReviewingScanRow] = useState<number | null>(null);
   const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false);
@@ -127,24 +106,10 @@ export function PurchasesPage() {
   );
 
   useEffect(() => {
-    try {
-      sessionStorage.setItem(
-        PURCHASE_DRAFT_KEY,
-        JSON.stringify({ terms, due, supplierId, invoiceNo, invoiceDate, lines: draftLines, scan, roundOff }),
-      );
-    } catch {
-      // The current draft remains usable if the browser disables session storage.
-    }
-  }, [terms, due, supplierId, invoiceNo, invoiceDate, draftLines, scan, roundOff]);
-
-  useEffect(() => {
-    try {
-      if (scanPhoto) sessionStorage.setItem(scanPhotoKey, scanPhoto);
-      else sessionStorage.removeItem(scanPhotoKey);
-    } catch {
-      // Keep draft values available even if browser storage has no space for the photo.
-    }
-  }, [scanPhoto]);
+    autosave(supplierId || invoiceNo || draftLines.length || scan
+      ? {terms,due,supplierId,invoiceNo,invoiceDate,lines:draftLines,scan,roundOff}
+      : null);
+  }, [terms,due,supplierId,invoiceNo,invoiceDate,draftLines,scan,roundOff]);
 
   function startLine(index = draftLines.length) {
     const line = draftLines[index];
@@ -317,7 +282,7 @@ export function PurchasesPage() {
     }
   }
 
-  function confirmReceipt() {
+  async function confirmReceipt() {
     if (
       !invoiceNo.trim() ||
       !invoiceDate ||
@@ -331,7 +296,9 @@ export function PurchasesPage() {
       return;
     }
     try {
-      const receipt = recordPurchase({
+      const receipt = await recordPurchase({
+        terms: terms === 'Credit' ? 'credit' : 'cash',
+        dueDate: terms === 'Credit' ? due : undefined,
         supplierId,
         invoiceNumber: invoiceNo.trim(),
         invoiceDate,
@@ -339,10 +306,7 @@ export function PurchasesPage() {
         roundOffPaise,
         reconciliation,
       });
-      remember(
-        'terms.' + receipt.storeId + '.' + receipt.id,
-        terms === 'Credit' ? 'Credit · Due ' + formatDate(due) : 'Cash',
-      );
+      setSupplierId('');
       setTerms('Cash');
       setDue('');
       setDraftLines([]);
@@ -434,7 +398,7 @@ export function PurchasesPage() {
                 choose={setSupplierId}
                 items={snapshot.suppliers.map((i) => ({
                   ...i,
-                  detail: [pref(aliasKey(i.id)), i.gstin, i.contactPerson, i.phone]
+                  detail: [i.alias, i.gstin, i.contactPerson, i.phone]
                     .filter(Boolean)
                     .join(' · '),
                 }))}
@@ -449,11 +413,17 @@ export function PurchasesPage() {
                 <input
                   className="counter-input w-full"
                   aria-label="Supplier alias"
-                  placeholder="Optional alias · this browser"
+                  placeholder="Optional alias"
                   value={alias}
                   onChange={(e) => {
                     setAlias(e.target.value);
-                    remember(aliasKey(supplierId), e.target.value.trim());
+                  }}
+                  onBlur={async () => {
+                    const supplier=snapshot.suppliers.find(i=>i.id===supplierId);
+                    if(supplier && alias.trim()!==(supplier.alias??'')){
+                      try{await usePharmacyStore.getState().addSupplier({...supplier,alias:alias.trim()});}
+                      catch(error){setAlias(supplier.alias??'');showError(error);}
+                    }
                   }}
                 />
               )}
@@ -493,7 +463,7 @@ export function PurchasesPage() {
                 onChange={(e) => setDue(e.target.value)}
               />
             )}
-            <small className="pb-2 text-slate-500">Terms saved on this browser only</small>
+            <small className="pb-2 text-slate-500">Terms saved with invoice</small>
           </div>
           {scan && (
             <div className="space-y-3 rounded-xl border border-teal-100 dark:border-teal-800/60 bg-teal-50 dark:bg-teal-950/30 p-3">
@@ -1123,7 +1093,7 @@ export function PurchasesPage() {
                       {purchase.invoiceNumber} · {purchase.supplierName}
                     </strong>
                     <span className="block text-sm text-slate-500">
-                      {pref('terms.' + purchase.storeId + '.' + purchase.id)}{' '}
+                      {purchase.terms==='credit' ? 'Credit'+(purchase.dueDate?' · Due '+formatDate(purchase.dueDate):'') : 'Cash'}{' '}
                       {formatDate(purchase.invoiceDate)} · {purchase.items.length} placement(s)
                     </span>
                   </span>
@@ -1202,7 +1172,8 @@ export function PurchasesPage() {
             </Button>
             <Button
               variant="danger"
-              onClick={() => {
+              onClick={async () => {
+                try { await autosave(null); } catch { return; }
                 setConfirmDiscardOpen(false);
                 setDraftLines([]);
                 setScan(null);

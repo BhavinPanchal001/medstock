@@ -1,3 +1,4 @@
+import { api } from '@/services/api';
 import { useEffect, useRef, useState } from 'react';
 import { ImagePlus, RotateCcw, RotateCw, Upload } from 'lucide-react';
 import { Button, Input, SelectDropdown } from '@/components/ui/Primitives';
@@ -67,9 +68,8 @@ export function PurchaseBillScan({ onReview }: { onReview: (bill: ScannedPurchas
           setGeminiUpload({ photo: upload, preview: view.toDataURL('image/jpeg', .85) });
           return;
         }
-        const result = await fetch('/api/purchase-bill/gemini', { method: 'POST', body: geminiUpload.photo });
-        const bill = await result.json() as ScannedPurchaseBill & { error?: string };
-        if (!result.ok || !Array.isArray(bill.lines)) throw new Error(bill.error ?? 'Gemini scan failed.');
+        const bill=await api<ScannedPurchaseBill>('/purchase-bill/gemini','POST',geminiUpload.photo);
+        if (!Array.isArray(bill.lines)) throw Error('Invalid scan response');
         setRecognizedBill(bill);
         setGeminiReviewPhoto(geminiUpload.preview);
         return;
@@ -173,9 +173,7 @@ export function PurchaseBillScan({ onReview }: { onReview: (bill: ScannedPurchas
                 wrapperClassName="w-full"
                 options={[
                   { value: '', label: 'Full bill (automatic)' },
-                  ...(import.meta.env.DEV
-                    ? [{ value: 'gemini', label: 'Gemini Hydrogen (cloud scan)' }]
-                    : []),
+                  { value: 'gemini', label: 'Gemini Hydrogen (cloud scan)' },
                   { value: 'parita', label: 'Parita Distributors table' },
                   { value: 'deep', label: 'Deep Distributors table' },
                 ]}

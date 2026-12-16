@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { BarChart3, Download } from 'lucide-react';
-import { toast } from 'sonner';
+import { useReport } from '@/hooks/useReport';
 import {
   Button,
   Card,
@@ -8,12 +8,6 @@ import {
   SelectDropdown,
   StatusBadge,
 } from '@/components/ui/Primitives';
-import {
-  getLiveStockValuationPaise,
-  getLowStockMedicines,
-  getNearOrExpiredBatches,
-  getTotalAvailableUnits,
-} from '@/services/pharmacySelectors';
 import { usePharmacyStore } from '@/store/usePharmacyStore';
 import { cn, formatPaise } from '@/utils/formatters';
 
@@ -32,25 +26,16 @@ export function ReportsPage() {
   const [reportType, setReportType] = useState<(typeof REPORT_TYPES)[number]>('Sales & Profit');
   const [dateRange, setDateRange] = useState('Last 30 Days');
 
-  const now = useMemo(() => new Date(), []);
-  const activeSales = useMemo(
-    () => snapshot.sales.filter((s) => !s.isReturned),
-    [snapshot.sales],
-  );
-  const activePurchases = useMemo(
-    () => snapshot.purchases.filter((p) => !p.isReturned),
-    [snapshot.purchases],
-  );
-
-  const totalSales = activeSales.reduce((s, i) => s + i.totalPaise, 0);
-  const totalProfit = activeSales.reduce(
-    (s, i) => s + (i.totalPaise - i.gstPaise - i.totalCostPaise),
-    0,
-  );
-  const totalGst = activeSales.reduce((s, i) => s + i.gstPaise, 0);
-  const totalPurchases = activePurchases.reduce((s, p) => s + p.totalPaise, 0);
-  const lowStock = getLowStockMedicines(snapshot, now);
-  const expiryRisk = getNearOrExpiredBatches(snapshot, now);
+  const {data,error}=useReport('/reports',dateRange);
+  const exportReport=async()=>{
+    const panel=document.getElementById('report-values');
+    if(!panel) return;
+    const rows=Array.from(panel.querySelectorAll('div')).map(row=>Array.from(row.children,c=>c.textContent));
+    const xlsx=await import('xlsx');
+    const book=xlsx.utils.book_new();
+    xlsx.utils.book_append_sheet(book,xlsx.utils.aoa_to_sheet([[reportType,dateRange],...rows]),'Report');
+    xlsx.writeFile(book,'MedStock-report.xlsx');
+  };
 
   const metricRow = (label: string, value: string) => (
     <div key={label} className="py-2 flex items-center justify-between border-b border-[#E2E8F0] last:border-b-0 text-sm">
@@ -63,17 +48,13 @@ export function ReportsPage() {
     <div className="space-y-4">
       <SectionHeader
         title="Reports & Analytics"
-        subtitle="Interactive demo summaries • Export generates preview notification"
+        subtitle="Invoice totals by date and current stock levels"
         action={
           <Button
             variant="outline"
-            onClick={() =>
-              toast.info(
-                `Demo export "${reportType} (${dateRange})" — Excel/PDF export deferred to production.`,
-              )
-            }
+            disabled={!data} onClick={exportReport}
           >
-            <Download className="w-4 h-4" /> Mock Export
+            <Download className="w-4 h-4" /> Export
           </Button>
         }
       />
@@ -101,7 +82,7 @@ export function ReportsPage() {
         value={dateRange}
         onChange={setDateRange}
         wrapperClassName="w-full sm:w-60"
-        options={['Today', 'Last 7 Days', 'Last 30 Days', 'All Demo Data'].map((d) => ({
+        options={['Today', 'Last 7 Days', 'Last 30 Days', 'All dates'].map((d) => ({
           value: d,
           label: d,
         }))}
@@ -112,35 +93,35 @@ export function ReportsPage() {
           <h3 className="text-base font-bold text-[#172B36]">
             {reportType} — {dateRange}
           </h3>
-          <StatusBadge label="Demo Report" icon={BarChart3} tone="info" compact />
+          <StatusBadge label="Store Report" icon={BarChart3} tone="info" compact />
         </div>
-        <div>
+        {!data ? <div role="status">{error || 'Loading report…'}</div> : <div id="report-values">
           {reportType === 'Sales & Profit' && (
             <>
-              {metricRow('Total Active Invoices', `${activeSales.length}`)}
-              {metricRow('Gross Sales', formatPaise(totalSales))}
-              {metricRow('Gross Profit', formatPaise(totalProfit))}
-              {metricRow('GST Collected', formatPaise(totalGst))}
+              {metricRow('Total Active Invoices', `${data.salesCount}`)}
+              {metricRow('Gross Sales', formatPaise(data.salesPaise))}
+              {metricRow('Gross Profit', formatPaise(data.profitPaise))}
+              {metricRow('GST Collected', formatPaise(data.salesGstPaise))}
             </>
           )}
           {reportType === 'Purchases' && (
             <>
-              {metricRow('Purchase Bills', `${activePurchases.length}`)}
-              {metricRow('Total Purchase Value', formatPaise(totalPurchases))}
+              {metricRow('Purchase Bills', `${data.purchasesCount}`)}
+              {metricRow('Total Purchase Value', formatPaise(data.purchasesPaise))}
             </>
           )}
           {reportType === 'Stock Valuation' && (
             <>
               {metricRow('Total SKUs', `${snapshot.medicines.length}`)}
-              {metricRow('Live Valuation (Cost)', formatPaise(getLiveStockValuationPaise(snapshot)))}
+              {metricRow('Live Valuation (Cost)', formatPaise(data.valuationPaise))}
             </>
           )}
           {reportType === 'Expiry Risk' && (
-            <>{metricRow('Batches <= 90d / Expired', `${expiryRisk.length}`)}</>
+            <>{metricRow('Batches <= 90d / Expired', `${data.expiry.length}`)}</>
           )}
           {reportType === 'GST / HSN Summary' && (
             <>
-              {metricRow('HSN 30049099 (12% GST)', formatPaise(totalGst))}
+              {data.hsn.map(row=>metricRow('HSN '+(row.hsnCode||'Unspecified')+' ('+row.gstPercent+'% GST)',formatPaise(row.gstPaise)))}
               <p className="text-xs text-[#64748B] pt-2">
                 Note: Statutory GSTR-1 / HSN filing format must be validated by a tax professional
                 before production.
@@ -148,22 +129,10 @@ export function ReportsPage() {
             </>
           )}
           {reportType === 'Low Stock' &&
-            lowStock.map((m) =>
-              metricRow(
-                m.brandName,
-                `${getTotalAvailableUnits(snapshot, m.id, now)} / min ${m.minStockUnits}`,
-              ),
-            )}
+            data.lowStock.map(({medicine:m,available})=>metricRow(m.brandName,available+' / min '+m.minStockUnits))}
           {reportType === 'Fast / Slow Moving' &&
-            snapshot.medicines
-              .slice(0, 10)
-              .map((m) =>
-                metricRow(
-                  m.brandName,
-                  `${getTotalAvailableUnits(snapshot, m.id, now)} ${m.baseUnitLabel}s in stock`,
-                ),
-              )}
-        </div>
+            data.movement.map(m=>metricRow(m.brandName,m.unitsSold+' units sold'))}
+        </div>}
       </Card>
     </div>
   );

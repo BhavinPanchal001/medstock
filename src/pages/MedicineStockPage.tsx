@@ -1,3 +1,4 @@
+import { showError } from '@/services/api';
 import { packs, loose } from '@/utils/counter';
 import { useState } from 'react';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
@@ -119,18 +120,20 @@ export function MedicineStockPage() {
     );
   }
 
-  function saveAdjustment() {
+  async function saveAdjustment() {
     const count = Number(quantity);
     if (!adjustment || !quantity.trim() || !Number.isSafeInteger(count) || count < 0 || !reason.trim()) {
       toast.error('Enter a whole quantity of 0 or greater and a reason.');
       return;
     }
-    adjustStock({
+    try { await adjustStock({
+      expectedQuantityBaseUnits: adjustment.quantityBaseUnits,
       batchId: adjustment.batchId,
       sectionCode: adjustment.sectionCode,
       newQuantityBaseUnits: count,
       reason: reason.trim(),
     });
+    } catch(error){showError(error);return;}
     setAdjustment(null);
     toast.success('Stock count updated.');
   }
@@ -153,7 +156,6 @@ export function MedicineStockPage() {
               .join(' · ')}
           </p>
           <p className="mt-1 text-xs text-slate-500">
-            {medicine.unitsPerPack} {medicine.baseUnitLabel}(s) per {medicine.packUnitLabel}
             {medicine.unitsPerPack} {medicine.baseUnitLabel} per {medicine.packUnitLabel} ·{' '}
             {loose(medicine) ? 'Individual units allowed' : 'Whole packs only'}{' '}
             {medicine.barcode && ` · Barcode ${medicine.barcode}`}

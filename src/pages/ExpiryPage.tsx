@@ -1,3 +1,4 @@
+import { showError } from '@/services/api';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Ban, CalendarX2, RotateCcw, ShieldCheck } from 'lucide-react';
@@ -180,13 +181,15 @@ export function ExpiryPage() {
                     <Button
                       variant="outline"
                       size="sm"
-                      onClick={() => {
-                        quarantineBatch(
+                      onClick={async () => {
+                try {
+                        await quarantineBatch(
                           b.id,
                           exp ? 'Expired stock quarantined' : 'Near-expiry quarantine',
                         );
                         toast.success(`Batch ${b.batchNumber} quarantined & blocked from POS.`);
-                      }}
+                      } catch(error) { showError(error); }
+              }}
                     >
                       <Ban className="w-3.5 h-3.5" /> Quarantine
                     </Button>
@@ -220,7 +223,7 @@ export function ExpiryPage() {
       <ModalDialog
         open={Boolean(returnTarget)}
         onClose={() => setReturnTarget(null)}
-        title="Return Batch to Supplier (Demo)"
+        title="Return Batch to Supplier"
         maxWidth="max-w-md"
       >
         {returnTarget && (
@@ -235,21 +238,22 @@ export function ExpiryPage() {
               onChange={(e) => setReturnReason(e.target.value)}
             />
             <p className="text-xs text-[#D97706]">
-              Demo action clears batch stock locally; no external distributor API transmission is
-              performed.
+              This removes remaining stock from the store. Contact the distributor separately.
             </p>
             <div className="flex justify-end gap-2 pt-2">
               <Button variant="outline" onClick={() => setReturnTarget(null)}>
                 Cancel
               </Button>
               <Button
-                onClick={() => {
-                  returnExpiredBatchToSupplier(returnTarget.batch.id, returnReason);
+                onClick={async () => {
+                try {
+                  await returnExpiredBatchToSupplier(returnTarget.batch.id, returnReason);
                   setReturnTarget(null);
                   toast.success(
-                    `Mock supplier return recorded for ${returnTarget.batch.batchNumber}.`,
+                    `Supplier return recorded for ${returnTarget.batch.batchNumber}.`,
                   );
-                }}
+                } catch(error) { showError(error); }
+              }}
               >
                 Confirm Return
               </Button>

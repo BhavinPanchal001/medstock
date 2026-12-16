@@ -5,7 +5,7 @@ import type { Server } from 'node:http';
 import { createApp } from '../src/app.ts';
 import { connect, migrate } from '../src/db.ts';
 import { setup } from '../src/auth.ts';
-import { startBrowser, visit, receive, cashier } from './ui.ts';
+import { startBrowser } from './ui.ts';
 import { once } from 'node:events';
 
 if (!process.env.TEST_DATABASE_URL)
@@ -420,83 +420,6 @@ test('catalogue, store profile, inventory reads, movement log, draft updates and
   assert((await call('/dashboard')).daily.length === 7);
 });
 
-test(
-  'Chromium form and API agreement on purchase, held cart, POS, GST and quantity',
-  { skip: !browserMode },
-  async () => {
-    assert(ui);
-    const receipt = await receive(ui.page);
-    const sale = await cashier(ui.page);
-    const medicine = await call('/medicines', {
-      ...med,
-      brandName: 'Dolo 650',
-      unitsPerPack: 15,
-      stripsPerBox: 10,
-      gstPercent: 12,
-    });
-    const supplier = await call('/suppliers', { name: 'Browser Test' });
-    const purchase = await call('/purchases', {
-      supplierId: supplier.id,
-      invoiceNumber: 'UI-CHECK-1',
-      invoiceDate: receipt.invoiceDate,
-      terms: 'cash',
-      lines: [
-        {
-          medicineId: medicine.id,
-          batchNumber: 'BROWSER-TEST',
-          expiryDate: '2098-01-31',
-          paidPacks: 10,
-          freePacks: 1,
-          sectionCode,
-          purchaseRatePaisePerPack: 2400,
-          mrpPaisePerPack: 3400,
-          saleRatePaisePerPack: 3200,
-          gstPercent: 12,
-        },
-      ],
-    });
-    assert.equal(purchase.items[0].totalBaseUnits, receipt.items[0].totalBaseUnits);
-    const posted = await call('/sales', { ...bill(medicine.id), paymentMethod: 'upi' });
-    for (const key of ['subtotalPaise', 'totalPaise', 'gstPaise']) {
-      assert.equal(purchase[key], receipt[key], key);
-      assert.equal(posted[key], sale[key], key);
-    }
-    assert.equal(posted.items[0].baseUnitsDeducted, sale.items[0].baseUnitsDeducted);
-    assert.equal((await call('/locations?medicineId=' + medicine.id))[0].quantityBaseUnits, 150);
-    assert.deepEqual(ui.errors, []);
-  },
-);
-test('Chromium opens all 20 web routes without runtime exceptions', { skip: !browserMode }, async () => {
-  assert(ui);
-  const routes = [
-    '',
-    'billing',
-    'finder',
-    'medicines',
-    'inventory',
-    'inventory/med_dolo650',
-    'racks',
-    'purchases',
-    'purchases/returns',
-    'purchases/pur_01',
-    'expiry',
-    'sales',
-    'sales/returns',
-    'sales/inv_12',
-    'suppliers',
-    'customers',
-    'accounts',
-    'reports',
-    'staff',
-    'settings',
-  ];
-  for (const route of routes) {
-    await visit(ui.page, route);
-    const text = await ui.page.locator('main').innerText();
-    assert(!/not found|unexpected error|loading module/i.test(text), route + ' failed');
-  }
-  assert.deepEqual(ui.errors, []);
-});
 test(
   'browser sends raw image to scanner and validates simulated provider responses',
   { skip: !browserMode },

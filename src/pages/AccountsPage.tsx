@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useReport } from '@/hooks/useReport';
+import { useState } from 'react';
 import {
   ArrowDownLeft,
   ArrowUpRight,
@@ -16,10 +17,10 @@ import {
   SelectDropdown,
   SectionHeader,
 } from '@/components/ui/Primitives';
-import { STORE_ID } from '@/mock/seedData';
+import { showError } from '@/services/api';
 import { usePharmacyStore } from '@/store/usePharmacyStore';
 import type { PaymentMethod } from '@/types/pharmacy';
-import { formatDate, formatPaise } from '@/utils/formatters';
+import { businessDay, formatDate, formatPaise } from '@/utils/formatters';
 
 export function AccountsPage() {
   const snapshot = usePharmacyStore((s) => s.snapshot);
@@ -31,34 +32,9 @@ export function AccountsPage() {
   const [category, setCategory] = useState('Utilities');
   const [method, setMethod] = useState<PaymentMethod>('cash');
 
-  const summary = useMemo(() => {
-    const totalExpenses = snapshot.expenses.reduce((s, e) => s + e.amountPaise, 0);
-    const receivables = snapshot.customers.reduce((s, c) => s + c.creditBalancePaise, 0);
-    const payables = snapshot.suppliers.reduce((s, sup) => s + sup.outstandingPaise, 0);
-
-    const byMethod: Record<PaymentMethod, number> = {
-      cash: 0,
-      upi: 0,
-      card: 0,
-      credit: 0,
-    };
-    for (const inv of snapshot.sales) {
-      if (!inv.isReturned) {
-        byMethod[inv.paymentMethod] += inv.totalPaise;
-      }
-    }
-    const cashExpenses = snapshot.expenses
-      .filter((e) => e.paymentMethod === 'cash')
-      .reduce((s, e) => s + e.amountPaise, 0);
-
-    return {
-      cashRegister: byMethod.cash - cashExpenses,
-      receivables,
-      payables,
-      totalExpenses,
-      byMethod,
-    };
-  }, [snapshot]);
+  const {data,error}=useReport('/accounts');
+  if(!data) return <div role="status">{error || 'Loading accounts…'}</div>;
+  const summary={cashRegister:data.cashBalancePaise,receivables:data.receivablesPaise,payables:data.payablesPaise,totalExpenses:data.expensePaise,byMethod:data.byMethod};
 
   return (
     <div className="space-y-4">
@@ -66,7 +42,7 @@ export function AccountsPage() {
         <KpiCard
           title="Cash Register (Net)"
           value={formatPaise(summary.cashRegister)}
-          subtitle="Cash sales minus cash expenses"
+          subtitle="Cash sales, purchases, payments and expenses"
           icon={Wallet}
           tone="primary"
         />
@@ -184,21 +160,23 @@ export function AccountsPage() {
               Cancel
             </Button>
             <Button
-              onClick={() => {
+              onClick={async () => {
+                try {
                 const amt = Math.round((Number.parseFloat(amountRupees) || 0) * 100);
                 if (!title.trim() || amt <= 0) return;
-                addExpense({
+                await addExpense({
                   id: `exp_${Date.now()}`,
-                  storeId: STORE_ID,
+                  storeId: snapshot.storeProfile.storeId,
                   title: title.trim(),
                   category,
                   amountPaise: amt,
                   paymentMethod: method,
-                  date: new Date().toISOString(),
+                  date: businessDay(),
                   note: '',
                 });
                 setExpenseOpen(false);
                 toast.success('Expense recorded.');
+              } catch(error) { showError(error); }
               }}
             >
               Save

@@ -1,4 +1,5 @@
-import { loose, remember } from '@/utils/counter';
+import { showError } from '@/services/api';
+import { loose } from '@/utils/counter';
 import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { Button, Input, SelectDropdown } from '@/components/ui/Primitives';
 import { usePharmacyStore } from '@/store/usePharmacyStore';
@@ -14,11 +15,11 @@ function SetupForm({
   children: ReactNode;
   label: string;
   onCancel: () => void;
-  onSubmit: (values: FormData) => void;
+  onSubmit: (values: FormData) => Promise<void>;
 }) {
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    onSubmit(new FormData(event.currentTarget));
+    onSubmit(new FormData(event.currentTarget)).catch(showError);
   }
 
   return (
@@ -108,7 +109,7 @@ export function MedicineForm({
     <SetupForm
       label="Save Medicine"
       onCancel={onCancel}
-      onSubmit={(values) => {
+      onSubmit={async (values) => {
         const medicine: Medicine = {
           id: existing?.id ?? crypto.randomUUID(),
           storeId,
@@ -150,9 +151,7 @@ export function MedicineForm({
           toast.error('Enter valid positive whole numbers for units per pack and packs per box.');
           return;
         }
-        upsert(medicine);
-        remember('packOnly.' + medicine.storeId + '.' + medicine.id, values.has('allowLoose') ? 'no' : 'yes');
-        onSave(medicine);
+        onSave(await upsert({...medicine,packOnly:!values.has('allowLoose')}));
       }}
     >
       <Input
@@ -226,7 +225,7 @@ export function MedicineForm({
       />
       <label className="text-sm">
         <input type="checkbox" name="allowLoose" defaultChecked={!existing || loose(existing)} /> Allow loose
-        sales <small className="block text-slate-500">For multi-unit packs on this browser</small>
+        sales <small className="block text-slate-500">For multi-unit packs across this store</small>
       </label>
       <Input
         label="Low stock level"
@@ -263,7 +262,7 @@ export function CreateRackForm({ onSave, onCancel }: { onSave: (rack: Rack) => v
     <SetupForm
       label="Save Rack"
       onCancel={onCancel}
-      onSubmit={(values) => {
+      onSubmit={async (values) => {
         const code = field(values, 'code').toUpperCase();
         const name = field(values, 'name');
         if (!name || !/^[A-Z0-9]{1,8}$/.test(code) || racks.some((rack) => rack.code === code)) {
@@ -277,7 +276,7 @@ export function CreateRackForm({ onSave, onCancel }: { onSave: (rack: Rack) => v
           sectionsPerShelf: Number(field(values, 'sections')),
           description: field(values, 'description'),
         };
-        upsert(rack);
+        await upsert(rack);
         onSave(rack);
       }}
     >
@@ -313,7 +312,7 @@ export function CreateSupplierForm({
     <SetupForm
       label="Save Supplier"
       onCancel={onCancel}
-      onSubmit={(values) => {
+      onSubmit={async (values) => {
         const supplier: Supplier = {
           id: crypto.randomUUID(),
           storeId,
@@ -329,8 +328,7 @@ export function CreateSupplierForm({
           toast.error('Enter the supplier name, address and drug licence number.');
           return;
         }
-        addSupplier(supplier);
-        onSave(supplier);
+        onSave(await addSupplier(supplier));
       }}
     >
       <Input label="Supplier name" name="name" defaultValue={name} required autoFocus />

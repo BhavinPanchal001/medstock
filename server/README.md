@@ -1,6 +1,6 @@
 # MedStock API
 
-This is a single-store Node 24, Express 5 and PostgreSQL API. The React UI still uses the browser demo. During integration, replace the synchronous repository calls with async requests, use the login endpoint for staff, and refresh affected lists after a commit. Keep printing, spreadsheet parsing, QR rendering, local OCR and navigation in the browser.
+This is a single-store Node 24, Express 5 and PostgreSQL API. The React client loads a permission-filtered workspace and uses the API for business data. Printing, spreadsheet parsing, QR rendering and local OCR remain in the browser.
 
 ## Start locally
 
@@ -43,6 +43,8 @@ The exact input contracts are in [schema.ts](src/schema.ts). [Integration tests]
 | Expenses | GET or POST /expenses |
 | Held bills and purchase drafts | GET or POST /drafts, PUT or DELETE /drafts/:id. Input includes kind (bill or purchase), label and payload. Drafts are staff-specific. Delete returns the saved draft. |
 | Summaries | GET /dashboard, /reports and /accounts. Reports include sales, profit, GST/HSN, expenses, movement, valuation and stock alerts. |
+| Web client | GET /workspace returns activeStaffId, permitted collections and the current profile and settings. Unauthorized collections are empty. Staff without owner access see only their own staff record. |
+| Profile and settings | PUT /configuration with profile and settings saves both in one transaction. |
 | Owner data | GET /snapshot for a consistent overview of the UI collections |
 | Optional invoice scan | POST /purchase-bill/gemini with raw JPEG, PNG or WebP bytes up to 12 MiB. Set GEMINI_API_KEY on the server to enable. |
 
@@ -85,23 +87,29 @@ Post to `/sales` to sell one strip for 1,050 paise, leaving 100 units.
 
 ## Posting rules and boundaries
 
-- Purchase terms default to credit. Set cash explicitly for immediate settlement. Enter purchase cost per invoiced pack and selling price and MRP per standard pack. Use one line per shelf. GST is added to the discounted purchase base. Reconciliation validates printed totals before commit.
+- Purchase terms default to credit. Set cash explicitly for immediate settlement. Enter purchase cost per invoiced pack and selling price and MRP per standard pack. Use one line per shelf. An optional draftId consumes the matching purchase draft only if receipt commits. GST is added to the discounted purchase base. Reconciliation validates printed totals before commit.
 - The server calculates sales using batch rates. Loose means one base unit, strip means one standard pack and pack means one box. Each line must fit on one shelf. Split across lines for multiple shelves. Omit batch and section for earliest eligible expiry or supply both to choose manually. Available stock excludes expired, returned, quarantined and review stock.
 - As in the UI, sales GST is included in line prices after line discounts. The whole-invoice discount reduces the final bill after line GST. Have these reporting rules reviewed before using them for tax filing.
 - Full sale returns enter C-02-01 for review. Transfer inspected units to a selling shelf to release them. Full purchase reversals require sufficient units at every original shelf. A negative party balance after a paid credit invoice is reversed represents credit owed. Payments record settlements only. They do not move money. Expiry returns remove remaining units without automatically issuing a financial credit note.
 - Gemini processing is optional. Keep keys off the frontend and use synthetic or redacted test invoices. Scans are suggestions only. A purchase must be reviewed and posted explicitly.
-- The web demo's ability to reset sample data stays in the browser. No public database reset is provided.
+- The demo reset control does not modify PostgreSQL.
 
 ## Verification
 
-Run `npm run check` in this folder. Set `TEST_DATABASE_URL` to a dedicated PostgreSQL database where the test user can create a schema. Run `npm test`. Tests create and drop a unique schema and exercise the HTTP server over loopback. Run `npm ci` and `npm run build` separately at the repository root for the existing web app.
+Use Node 24. Run npm ci at both the repository root and in server. The browser test imports the client's spreadsheet parser. Run npm run build at the root and npm run check in server. In server, set TEST_DATABASE_URL to a disposable loopback PostgreSQL database with schema creation privileges. Set BROWSER_BIN to an absolute Chromium executable path.
 
-### Browser checks
+- Run npm test for API checks and the integrated browser workflow. Without BROWSER_BIN the browser cases are skipped.
+- Run ENGINE=firefox node --test test/browser.test.mjs or ENGINE=webkit node --test test/browser.test.mjs with matching Playwright browsers installed and BROWSER_BIN still set.
+- Use node test/operations.mjs with a disposable cluster, CREATEDB and matching pg_dump and pg_restore on PATH. The test needs port 18088.
+- Set ORIGINAL_DIST to the absolute path of a production build of main at fc3b0e2 and run node test/upgrade.mjs for service worker and layout checks.
+- EVIDENCE_DIR selects the directory for synthetic traces and screenshots. Scanner tests use a simulated provider.
 
-Build the client from the repository root first. In the server directory, set `TEST_DATABASE_URL` and set `BROWSER_BIN` to the absolute path to Chromium or Chrome, then run `npm test`. If `BROWSER_BIN` is unset, the HTTP tests run directly in Node and browser-only checks are skipped. Set `UI_DIST` to the absolute path of another MedStock production build for comparison.
+### Separate frontend and API origins
 
-Browser mode launches a fresh Chromium context, serves the built demo and API on separate loopback ports, and sends requests from the browser with CORS enabled. It clicks through purchase entry, hold/resume and billing, compares results against separately posted API transactions, and smoke-tests all 20 application routes. The image test uploads a synthetic PNG and simulates only the upstream Gemini response. The tests disable service workers to avoid stale caches.
+From the root with the test environment above, run the following on a local test machine. The browser opens the React production build on a dynamic port and the test starts the API on a different loopback port.
 
-### Integrated client contract
-
-GET /api/workspace returns activeStaffId and the collections in one repeatable-read transaction. The same collection grants apply as for the individual reads. Unauthorized arrays are empty. Non-owners receive only their own staff profile and billing-only staff can see sale and sale-return movements. Staff directory and writes require owner. GET /api/drafts only includes the caller's permitted draft kinds. An optional draftId on POST /api/purchases consumes that staff member's purchase draft in the posting transaction. PUT /api/configuration accepts {profile, settings} under staffSettings and saves both atomically. POST /api/racks rejects existing codes, PUT requires an existing code. Reports include salesCount and purchasesCount for the requested period. See ../COVERAGE.md for the write paths and permissions.
+```sh
+VITE_API_URL=http://127.0.0.1:18119/api npm run build -- --outDir dist-cross
+cd server
+UI_DIST=../dist-cross TEST_API_PORT=18119 npm test
+```

@@ -1,3 +1,4 @@
+import { showError } from '@/services/api';
 import { ShieldCheck } from 'lucide-react';
 import { toast } from 'sonner';
 import { Card, SectionHeader, StatusBadge } from '@/components/ui/Primitives';
@@ -22,8 +23,8 @@ export function StaffPage() {
   return (
     <div className="space-y-4">
       <SectionHeader
-        title="Staff & Role Permissions (Demo)"
-        subtitle="Toggle role permissions in local state • Production uses Firebase Auth + store-scoped rules"
+        title="Staff & Role Permissions"
+        subtitle="Only owners can edit permissions. Changes sign the staff member out."
       />
       <div className="space-y-3">
         {snapshot.staff.map((member) => (
@@ -47,9 +48,11 @@ export function StaffPage() {
                 return (
                   <button
                     key={p.key}
+                    disabled={member.role==='owner'}
                     type="button"
-                    onClick={() => {
-                      updateStaffMember({
+                    onClick={async () => {
+                try {
+                      await updateStaffMember({
                         ...member,
                         permissions: {
                           ...member.permissions,
@@ -57,7 +60,8 @@ export function StaffPage() {
                         },
                       });
                       toast.success(`Updated ${p.label} for ${member.name}.`);
-                    }}
+                    } catch(error) { showError(error); }
+              }}
                     className={cn(
                       'min-h-[44px] sm:min-h-0 px-3 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer transition-colors',
                       allowed

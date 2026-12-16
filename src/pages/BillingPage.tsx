@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button, Card, Input, ModalDialog, SelectDropdown, StatusBadge } from '@/components/ui/Primitives';
-import { STORE_ID } from '@/mock/seedData';
+import { showError } from '@/services/api';
 import { VisualRackMap } from '@/components/rack/VisualRackMap';
 import { useBillingDraft, type CartLine } from '@/store/useBillingDraft';
 import { useDebounce } from '@/hooks/useDebounce';
@@ -88,7 +88,7 @@ export function BillingPage() {
     cart,
     setCart,
     heldCarts,
-    setHeldCarts,
+
     customerId,
     setCustomerId,
     paymentMethod,
@@ -126,7 +126,7 @@ export function BillingPage() {
   const [now] = useState(() => new Date());
 
   const pickOptions = pickDetails ? options(pickDetails.medicine) : [];
-  const selectedCustomer = snapshot.customers.find((c) => c.id === customerId) ?? snapshot.customers[0];
+  const selectedCustomer = snapshot.customers.find((c) => c.id === customerId) ?? walkIn;
 
   const filteredMedicines = useMemo(() => {
     const q = debouncedSearch.trim().toLowerCase();
@@ -160,6 +160,10 @@ export function BillingPage() {
             batch.id === requested.batchId && location.sectionCode === requested.sectionCode,
         )
       : undefined;
+    if (!requested && !snapshot.settings.autoFefoSelection) {
+      setPickDetails({medicine:med});
+      return;
+    }
     if (requested && !selected) {
       toast.warning('That shelf is no longer available. Select a current location.');
       setPickDetails({ medicine: med });
@@ -244,7 +248,7 @@ export function BillingPage() {
         : paymentMethod === 'credit' && selectedCustomer?.isWalkIn
           ? 'Select a named customer for credit.'
           : '';
-  const handleCompleteSale = (print = false) => {
+  const handleCompleteSale = async (print = false) => {
     if (problem) {
       toast.error(problem);
       return;
@@ -274,7 +278,7 @@ export function BillingPage() {
         };
       });
 
-      const inv = completeSale({
+      const inv = await completeSale({
         customer: selectedCustomer,
         paymentMethod,
         items,
@@ -363,18 +367,15 @@ export function BillingPage() {
           variant="outline"
           size="sm"
           disabled={cart.length === 0}
-          onClick={() => {
+          onClick={async () => {
             if (!selectedCustomer) return;
+            try {
+              await usePharmacyStore.getState().hold({
+                label: `${selectedCustomer.name} (${cart.length} items)`,
+                customer:selectedCustomer,lines:cart,heldAt:new Date().toISOString(),paymentMethod,discountRupees
+              });
+            } catch(error){showError(error);return;}
             setCash('');
-            setHeldCarts((prev) => [
-              ...prev,
-              {
-                label: `${selectedCustomer.name} (${cart.length} item${cart.length > 1 ? 's' : ''})`,
-                customer: selectedCustomer,
-                lines: cart,
-                heldAt: new Date().toISOString(),
-              },
-            ]);
             setCart([]);
             setDiscountRupees('0');
             toast.info('Cart placed on hold.');
@@ -898,11 +899,14 @@ export function BillingPage() {
               </div>
               <Button
                 size="sm"
-                onClick={() => {
+                onClick={async () => {
+                  try {await usePharmacyStore.getState().resume(h.id);}
+                  catch(error){showError(error);return;}
                   setCash('');
                   setCart(h.lines);
                   setCustomerId(h.customer.id);
-                  setHeldCarts((prev) => prev.filter((_, idx) => idx !== i));
+                  setPaymentMethod(h.paymentMethod ?? 'upi');
+                  setDiscountRupees(h.discountRupees ?? '0');
                   setHeldModalOpen(false);
                 }}
               >
@@ -978,24 +982,25 @@ export function BillingPage() {
         maxWidth="max-w-sm"
       >
         <form
-          onSubmit={(e) => {
+          onSubmit={async (e) => {
             e.preventDefault();
             if (!custName.trim()) {
               toast.error('Customer name is required.');
               return;
             }
             const id = `cust_${Date.now()}`;
-            upsertCustomer({
+            const saved=await upsertCustomer({
               id,
-              storeId: STORE_ID,
+              storeId: snapshot.storeProfile.storeId,
               name: custName.trim(),
               phone: custPhone.trim() || '—',
               address: custAddress.trim(),
               creditBalancePaise: 0,
               totalPurchasesPaise: 0,
               isWalkIn: false,
-            });
-            setCustomerId(id);
+            }).catch(showError);
+            if(!saved) return;
+            setCustomerId(saved.id);
             setAddCustomerOpen(false);
             toast.success(`Added ${custName.trim()} and selected for this bill.`);
           }}
@@ -1033,7 +1038,7 @@ export function BillingPage() {
       <ModalDialog
         open={Boolean(receiptInvoice)}
         onClose={() => setReceiptInvoice(null)}
-        title="Tax Invoice Preview (Demo)"
+        title="Tax Invoice Preview"
         maxWidth="max-w-md"
       >
         {receiptInvoice && (
@@ -1075,10 +1080,10 @@ export function BillingPage() {
                 ))}
               </div>
               <div className="border-t border-[#E2E8F0] pt-2 space-y-1 text-xs">
-                <div className="flex justify-between text-[#64748B]">
+                {snapshot.settings.printGstBreakup && <div className="flex justify-between text-[#64748B]">
                   <span>GST Included</span>
                   <span>{formatPaise(receiptInvoice.gstPaise, true)}</span>
-                </div>
+                </div>}
                 {receiptInvoice.discountPaise > 0 && (
                   <div className="flex justify-between text-[#64748B]">
                     <span>Discount</span>
@@ -1092,7 +1097,7 @@ export function BillingPage() {
               </div>
             </div>
             <p className="text-[11px] font-semibold text-[#D97706]">
-              DEMO RECEIPT PREVIEW — Browser print preview only; no physical thermal printer or payment
+              Browser print preview only. No physical thermal printer or payment
               gateway connected.
             </p>
             <div className="flex justify-end gap-2 no-print">

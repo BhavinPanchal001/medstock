@@ -48,18 +48,13 @@ export function formatPaise(paise: number, showDecimals = false): string {
   return `${prefix}${formattedRupees}`;
 }
 
-function readCalendarDate(value: string) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return new Date(value);
-  const [year, month, day] = value.split('-').map(Number);
-  return new Date(year, month - 1, day);
-}
-
-export function formatDate(isoOrDate: string | Date): string {
-  const d = typeof isoOrDate === 'string' ? readCalendarDate(isoOrDate) : isoOrDate;
-  if (Number.isNaN(d.getTime())) return '—';
-  const day = d.getDate().toString().padStart(2, '0');
-  const mon = MONTHS[d.getMonth()];
-  return `${day} ${mon} ${d.getFullYear()}`;
+const kolkata=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'});
+export function businessDay(date=new Date()){return kolkata.format(date);}
+export function formatDate(value:string|Date):string{
+  const d=new Date(value);
+  if(Number.isNaN(d.getTime())) return '—';
+  const [year,month,day]=businessDay(d).split('-');
+  return day+' '+MONTHS[Number(month)-1]+' '+year;
 }
 
 export function formatExpiryDate(expiryDate: string, expiryMonth?: string): string {
@@ -73,16 +68,11 @@ export function formatExpiryDate(expiryDate: string, expiryMonth?: string): stri
 export function formatDateTime(isoOrDate: string | Date): string {
   const d = typeof isoOrDate === 'string' ? new Date(isoOrDate) : isoOrDate;
   if (Number.isNaN(d.getTime())) return '—';
-  const hh = d.getHours().toString().padStart(2, '0');
-  const mm = d.getMinutes().toString().padStart(2, '0');
-  return `${formatDate(d)}, ${hh}:${mm}`;
+  return formatDate(d)+', '+d.toLocaleTimeString('en-GB',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit'});
 }
 
-export function daysUntilExpiry(isoDate: string, refDate = new Date()): number {
-  const exp = readCalendarDate(isoDate);
-  const today = new Date(refDate.getFullYear(), refDate.getMonth(), refDate.getDate());
-  const expDay = new Date(exp.getFullYear(), exp.getMonth(), exp.getDate());
-  return Math.round((expDay.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+export function daysUntilExpiry(isoDate:string,refDate=new Date()):number{
+  return (Date.parse(isoDate.slice(0,10))-Date.parse(businessDay(refDate)))/86400000;
 }
 
 export function isBatchExpired(batch: MedicineBatch, refDate = new Date()): boolean {
@@ -106,10 +96,5 @@ export function expiryLabel(isoDate: string, refDate = new Date()): string {
 }
 
 export function isSameDay(aIso: string, bDate: Date): boolean {
-  const a = new Date(aIso);
-  return (
-    a.getFullYear() === bDate.getFullYear() &&
-    a.getMonth() === bDate.getMonth() &&
-    a.getDate() === bDate.getDate()
-  );
+  return businessDay(new Date(aIso))===businessDay(bDate);
 }

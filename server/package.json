@@ -10,7 +10,7 @@
     "dev": "node --watch --env-file-if-exists=.env src/main.ts",
     "migrate": "node src/migrate.ts",
     "check": "tsc --noEmit",
-    "test": "node --test test/*.test.ts",
+    "test": "node --test test/*.test.ts test/*.test.mjs",
     "seed:demo": "node --env-file-if-exists=.env src/seed-demo.ts"
   },
   "dependencies": {

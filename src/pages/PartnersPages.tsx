@@ -9,7 +9,7 @@ import {
   SectionHeader,
   StatusBadge,
 } from '@/components/ui/Primitives';
-import { STORE_ID } from '@/mock/seedData';
+import { showError } from '@/services/api';
 import { usePharmacyStore } from '@/store/usePharmacyStore';
 import type { Supplier } from '@/types/pharmacy';
 import { formatPaise } from '@/utils/formatters';
@@ -75,7 +75,7 @@ export function SuppliersPage() {
                     size="sm"
                     onClick={() => {
                       setPayTarget(s);
-                      setAmountRupees((s.outstandingPaise / 100).toFixed(0));
+                      setAmountRupees((s.outstandingPaise / 100).toFixed(2));
                     }}
                   >
                     Record Payment
@@ -106,13 +106,15 @@ export function SuppliersPage() {
                 Cancel
               </Button>
               <Button
-                onClick={() => {
+                onClick={async () => {
+                try {
                   const paise = Math.round((Number.parseFloat(amountRupees) || 0) * 100);
                   if (paise <= 0) return;
-                  recordSupplierPayment(payTarget.id, paise);
+                  await recordSupplierPayment(payTarget.id, paise);
                   setPayTarget(null);
                   toast.success('Supplier payment recorded.');
-                }}
+                } catch(error) { showError(error); }
+              }}
               >
                 Confirm Payment
               </Button>
@@ -203,10 +205,12 @@ export function CustomersPage() {
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => {
-                  recordCustomerPayment(c.id, c.creditBalancePaise);
+                onClick={async () => {
+                try {
+                  await recordCustomerPayment(c.id, c.creditBalancePaise);
                   toast.success(`Cleared credit balance for ${c.name}.`);
-                }}
+                } catch(error) { showError(error); }
+              }}
               >
                 Settle Credit
               </Button>
@@ -230,11 +234,12 @@ export function CustomersPage() {
               Cancel
             </Button>
             <Button
-              onClick={() => {
+              onClick={async () => {
+                try {
                 if (!name.trim()) return;
-                upsertCustomer({
+                await upsertCustomer({
                   id: `cust_${Date.now()}`,
-                  storeId: STORE_ID,
+                  storeId: snapshot.storeProfile.storeId,
                   name: name.trim(),
                   phone: phone.trim() || '—',
                   address: address.trim(),
@@ -244,6 +249,7 @@ export function CustomersPage() {
                 });
                 setAddOpen(false);
                 toast.success('Customer added.');
+              } catch(error) { showError(error); }
               }}
             >
               Save

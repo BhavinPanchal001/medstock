@@ -1,3 +1,6 @@
+import { canVisit } from '@/services/access';
+import { usePharmacyStore } from '@/store/usePharmacyStore';
+import { useLocation } from 'react-router-dom';
 import { lazy, Suspense } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 
@@ -71,6 +74,9 @@ function RouteLoading() {
 }
 
 export function AppRoutes() {
+  const user=usePharmacyStore(s=>s.snapshot.staff.find(m=>m.id===s.activeStaffId)!);
+  const location=useLocation();
+  if (!canVisit(user,location.pathname)) return <div role="alert" className="p-8">Permission required</div>;
   return (
     <Suspense fallback={<RouteLoading />}>
       <Routes>

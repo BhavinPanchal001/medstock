@@ -3,7 +3,7 @@ import type { Medicine, OpeningStockEntry, PharmacyDatabaseSnapshot } from '@/ty
 
 export interface StockImportEntry {
   row: number;
-  medicine: Omit<Medicine, 'id' | 'storeId'>;
+  medicine: Omit<Medicine, 'id' | 'storeId' | 'packOnly'>;
   opening?: Omit<OpeningStockEntry, 'medicineId'>;
 }
 

@@ -1,3 +1,4 @@
+import { canVisit } from '@/services/access';
 import React, { useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
@@ -80,10 +81,11 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     : ['/suppliers', '/medicines'].includes(location.pathname) || currentMeta.path === '/purchases' ? '/purchases'
     : location.pathname;
 
-  const coreModules = APP_MODULES.filter((m) => m.group === 'core');
-  const mgmtModules = APP_MODULES.filter((m) => m.group === 'management');
-  const mobilePrimary = APP_MODULES.filter((m) => m.mobilePrimary);
-  const mobileMore = APP_MODULES.filter(
+  const permitted=APP_MODULES.filter(m=>canVisit(staff,m.path));
+  const coreModules = permitted.filter((m) => m.group === 'core');
+  const mgmtModules = permitted.filter((m) => m.group === 'management');
+  const mobilePrimary = permitted.filter((m) => m.mobilePrimary);
+  const mobileMore = permitted.filter(
     (m) => (m.group === 'core' || m.group === 'management') && !m.mobilePrimary,
   );
 
@@ -208,7 +210,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
               'w-full flex items-center gap-2.5 p-2 rounded-lg hover:bg-[#F8FAFC] text-left cursor-pointer',
               collapsed && 'justify-center',
             )}
-            title="Switch Demo Role"
+            title="Sign out"
           >
             <div className="w-8 h-8 rounded-full bg-[#CCFBF1] text-[#0F766E] font-bold text-xs flex items-center justify-center shrink-0">
               {staff?.name.charAt(0) ?? 'R'}
@@ -263,7 +265,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
             </h1>
             <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#FFFBEB] border border-[#D97706]/30 text-[#D97706] text-xs font-bold whitespace-nowrap">
               <FlaskConical className="w-3.5 h-3.5" />
-              DEMO • Local Storage
+              Connected
             </span>
           </div>
 
@@ -511,8 +513,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         maxWidth="max-w-md"
       >
         <p className="text-sm text-[#64748B] mb-5">
-          This restores all 52 medicines, batches, racks, invoices, and stock levels back to the
-          initial customer demo fixtures.
+          Clear the old demo on this browser? Store records will be unchanged.
         </p>
         <div className="flex justify-end gap-2">
           <Button variant="outline" onClick={() => setResetConfirmOpen(false)}>
@@ -522,7 +523,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
             onClick={() => {
               resetDemoData();
               setResetConfirmOpen(false);
-              toast.success('Demo dataset restored to initial fixtures.');
+              toast.success('Local demo removed.');
             }}
           >
             Reset Demo

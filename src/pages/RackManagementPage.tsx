@@ -1,3 +1,4 @@
+import { showError } from '@/services/api';
 import { useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, ArrowRightLeft, MapPin, Plus } from 'lucide-react';
@@ -209,19 +210,21 @@ export function RackManagementPage() {
               Cancel
             </Button>
             <Button
-              onClick={() => {
+              onClick={async () => {
+                try {
                 const existing = snapshot.racks.find((r) => r.code === rackCode);
                 if (!existing || !rackName.trim()) {
                   toast.error('Select a rack and enter its name.');
                   return;
                 }
-                upsertRack({
+                await upsertRack({
                   ...existing,
                   name: rackName.trim(),
                   description: rackDesc.trim(),
                 });
                 setRackModalOpen(false);
                 toast.success(`Rack ${rackCode.trim().toUpperCase()} saved.`);
+              } catch(error) { showError(error); }
               }}
             >
               Save Rack
@@ -271,14 +274,14 @@ export function RackManagementPage() {
                 Cancel
               </Button>
               <Button
-                onClick={() => {
+                onClick={async () => {
                   const q = Number(moveQty);
                   if (!Number.isSafeInteger(q) || q <= 0 || q > moveTarget.loc.quantityBaseUnits) {
                     toast.error('Invalid move quantity.');
                     return;
                   }
                   try {
-                    moveStock({
+                    await moveStock({
                       batchId: moveTarget.loc.batchId,
                       fromSectionCode: moveTarget.loc.sectionCode,
                       toSectionCode: destSection,
