@@ -115,7 +115,7 @@ before(async () => {
     res.once('finish', () => {
       if (req.method === 'OPTIONS') return;
       const parts = path.split('/');
-      if (parts[3] && !['auth', 'purchase-bill'].includes(parts[2])) parts[3] = ':id';
+      if (parts[3] && !['auth', 'purchase-bill', 'stock'].includes(parts[2])) parts[3] = ':id';
       const key = req.method + ' ' + parts.join('/');
       if (!routeResults.has(key)) routeResults.set(key, new Set());
       routeResults.get(key)!.add(res.statusCode);
