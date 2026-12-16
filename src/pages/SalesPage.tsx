@@ -2,7 +2,7 @@ import { printSale, saleStatus } from '@/utils/counter';
 import { useMemo, useState } from 'react';
 import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import { Printer, ReceiptText, RotateCcw, Search } from 'lucide-react';
-import { Card, EmptyState } from '@/components/ui/Primitives';
+import { Card, EmptyState, SelectDropdown } from '@/components/ui/Primitives';
 import { usePharmacyStore } from '@/store/usePharmacyStore';
 import { formatDateTime, formatPaise } from '@/utils/formatters';
 
@@ -79,19 +79,19 @@ export function SalesPage() {
             onChange={(e) => setTo(e.target.value)}
           />
         </label>
-        <select
-          className="counter-input"
+        <SelectDropdown
           aria-label="Payment filter"
           value={method}
-          onChange={(e) => setMethod(e.target.value)}
-        >
-          <option value="">All payments</option>
-          {['cash', 'upi', 'card', 'credit', 'returned'].map((m) => (
-            <option key={m} value={m}>
-              {m.toUpperCase()}
-            </option>
-          ))}
-        </select>
+          onChange={setMethod}
+          wrapperClassName="min-w-[150px]"
+          options={[
+            { value: '', label: 'All payments' },
+            ...['cash', 'upi', 'card', 'credit', 'returned'].map((m) => ({
+              value: m,
+              label: m.toUpperCase(),
+            })),
+          ]}
+        />
         <button
           className="p-2 text-sm font-semibold text-teal-700"
           onClick={() => {
@@ -124,7 +124,7 @@ export function SalesPage() {
           {filtered.map((inv) => (
             <div
               key={inv.id}
-              className="flex items-center border-t border-slate-100 p-3 text-sm hover:bg-teal-50/50"
+              className="flex items-center border-t border-slate-100 p-3 text-sm hover:bg-teal-50/50 dark:hover:bg-teal-950/40"
             >
               <Link
                 to={'/sales/' + encodeURIComponent(inv.id)}

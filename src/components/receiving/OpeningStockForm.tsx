@@ -1,11 +1,9 @@
 import { useState, type FormEvent } from 'react';
 import { toast } from 'sonner';
-import { Button, Input } from '@/components/ui/Primitives';
+import { Button, Input, SelectDropdown } from '@/components/ui/Primitives';
 import { getAllSections } from '@/services/pharmacySelectors';
 import { usePharmacyStore } from '@/store/usePharmacyStore';
 import type { Medicine, OpeningStockEntry } from '@/types/pharmacy';
-
-const selectClass = 'h-11 sm:h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-base sm:text-sm';
 
 export function OpeningStockForm({ medicine, onSave, onCancel, cancelLabel = 'Cancel' }: {
   medicine: Medicine;
@@ -59,10 +57,16 @@ export function OpeningStockForm({ medicine, onSave, onCancel, cancelLabel = 'Ca
       {batches.length > 0 && (
         <label className="block space-y-1.5 text-xs font-semibold text-slate-600">
           <span>Batch</span>
-          <select aria-label="Batch" className={selectClass} value={batchId} onChange={(event) => setBatchId(event.target.value)}>
-            <option value="">New batch</option>
-            {batches.map((batch) => <option key={batch.id} value={batch.id}>{batch.batchNumber}</option>)}
-          </select>
+          <SelectDropdown
+            aria-label="Batch"
+            value={batchId}
+            onChange={setBatchId}
+            wrapperClassName="w-full"
+            options={[
+              { value: '', label: 'New batch' },
+              ...batches.map((batch) => ({ value: batch.id, label: batch.batchNumber })),
+            ]}
+          />
         </label>
       )}
       {!batchId && (
@@ -82,10 +86,18 @@ export function OpeningStockForm({ medicine, onSave, onCancel, cancelLabel = 'Ca
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="block space-y-1.5 text-xs font-semibold text-slate-600">
           <span>Shelf section</span>
-          <select aria-label="Shelf section" className={selectClass} name="section" defaultValue="" required>
-            <option value="" disabled>Select a shelf</option>
-            {sections.map((section) => <option key={section.code} value={section.code}>{section.code} · {section.label}</option>)}
-          </select>
+          <SelectDropdown
+            aria-label="Shelf section"
+            name="section"
+            defaultValue=""
+            required
+            placeholder="Select a shelf"
+            wrapperClassName="w-full"
+            options={sections.map((section) => ({
+              value: section.code,
+              label: `${section.code} · ${section.label}`,
+            }))}
+          />
         </label>
         <Input label={`Quantity in ${medicine.baseUnitLabel}(s)`} name="quantity" type="number" min="1" step="1" required />
       </div>

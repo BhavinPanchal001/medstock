@@ -19,7 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { Button, Card, Input, ModalDialog, StatusBadge } from '@/components/ui/Primitives';
+import { Button, Card, Input, ModalDialog, SelectDropdown, StatusBadge } from '@/components/ui/Primitives';
 import { STORE_ID } from '@/mock/seedData';
 import { VisualRackMap } from '@/components/rack/VisualRackMap';
 import { useBillingDraft, type CartLine } from '@/store/useBillingDraft';
@@ -435,11 +435,14 @@ export function BillingPage() {
                         · Map
                       </button>
                       <small>{packs(line.medicine, line.availableBaseUnits)} available</small>
-                      <select
+                      <SelectDropdown
                         aria-label={`Batch and shelf for ${line.medicine.brandName}`}
                         value={`${line.batch.id}|${line.sectionCode}`}
-                        onChange={(e) => {
-                          const [bId, sec] = e.target.value.split('|');
+                        wrapperClassName="w-full max-w-full lg:max-w-52"
+                        className="h-10 sm:h-8 px-2 text-sm sm:text-xs"
+                        menuClassName="min-w-[260px]"
+                        onChange={(val) => {
+                          const [bId, sec] = val.split('|');
                           const chosen = opts.find(
                             (o) => o.batch.id === bId && o.location.sectionCode === sec,
                           );
@@ -462,36 +465,26 @@ export function BillingPage() {
                             ),
                           );
                         }}
-                        className="h-10 sm:h-8 px-2 rounded-lg border border-[#E2E8F0] bg-white text-sm sm:text-xs w-full max-w-full lg:max-w-52 min-w-0 truncate"
-                      >
-                        {opts.map((o, i) => (
-                          <option
-                            key={`${o.batch.id}|${o.location.sectionCode}`}
-                            value={`${o.batch.id}|${o.location.sectionCode}`}
-                            disabled={cart.some(
-                              (other, index) =>
-                                index !== idx &&
-                                other.batch.id === o.batch.id &&
-                                other.sectionCode === o.location.sectionCode,
-                            )}
-                          >
-                            {o.batch.batchNumber} ({o.location.sectionCode}) •{' '}
-                            {packs(line.medicine, o.location.quantityBaseUnits)} ·{' '}
-                            {formatExpiryDate(o.batch.expiryDate, o.batch.expiryMonth)} · MRP{' '}
-                            {formatPaise(o.batch.mrpPaisePerPack, true)} · Sale{' '}
-                            {formatPaise(o.batch.saleRatePaisePerPack, true)}{' '}
-                            {i === 0 ? '· First expiry' : ''}
-                          </option>
-                        ))}
-                      </select>
+                        options={opts.map((o, i) => ({
+                          value: `${o.batch.id}|${o.location.sectionCode}`,
+                          disabled: cart.some(
+                            (other, index) =>
+                              index !== idx &&
+                              other.batch.id === o.batch.id &&
+                              other.sectionCode === o.location.sectionCode,
+                          ),
+                          label: `${o.batch.batchNumber} (${o.location.sectionCode}) • ${packs(line.medicine, o.location.quantityBaseUnits)} · ${formatExpiryDate(o.batch.expiryDate, o.batch.expiryMonth)} · MRP ${formatPaise(o.batch.mrpPaisePerPack, true)} · Sale ${formatPaise(o.batch.saleRatePaisePerPack, true)}${i === 0 ? ' · First expiry' : ''}`,
+                        }))}
+                      />
                     </td>
                     <td>
                       <div className="flex flex-col items-start gap-1">
-                        <select
+                        <SelectDropdown
                           aria-label={`Sale unit for ${line.medicine.brandName}`}
                           value={line.unitType}
-                          onChange={(e) => {
-                            const nextUnit = e.target.value as SaleUnitType;
+                          className="h-10 sm:h-8 px-2 text-sm sm:text-xs"
+                          onChange={(val) => {
+                            const nextUnit = val as SaleUnitType;
                             const mult = getMultiplier(line.medicine, nextUnit);
                             setCart((prev) =>
                               prev.map((it, i) =>
@@ -505,31 +498,34 @@ export function BillingPage() {
                               ),
                             );
                           }}
-                          className="h-10 sm:h-8 px-2 rounded-lg border border-[#E2E8F0] bg-white text-sm sm:text-xs"
-                        >
-                          {line.medicine.unitsPerPack > 1 && (
-                            <option
-                              value="strip"
-                              disabled={line.medicine.unitsPerPack > line.availableBaseUnits}
-                            >
-                              {line.medicine.packUnitLabel}
-                            </option>
-                          )}
-                          <option disabled={!loose(line.medicine)} value="loose">
-                            {line.medicine.baseUnitLabel}
-                          </option>
-                          {line.medicine.stripsPerBox > 1 && (
-                            <option
-                              value="pack"
-                              disabled={
-                                line.medicine.unitsPerPack * line.medicine.stripsPerBox >
-                                line.availableBaseUnits
-                              }
-                            >
-                              Box
-                            </option>
-                          )}
-                        </select>
+                          options={[
+                            ...(line.medicine.unitsPerPack > 1
+                              ? [
+                                  {
+                                    value: 'strip',
+                                    label: line.medicine.packUnitLabel,
+                                    disabled: line.medicine.unitsPerPack > line.availableBaseUnits,
+                                  },
+                                ]
+                              : []),
+                            {
+                              value: 'loose',
+                              label: line.medicine.baseUnitLabel,
+                              disabled: !loose(line.medicine),
+                            },
+                            ...(line.medicine.stripsPerBox > 1
+                              ? [
+                                  {
+                                    value: 'pack',
+                                    label: 'Box',
+                                    disabled:
+                                      line.medicine.unitsPerPack * line.medicine.stripsPerBox >
+                                      line.availableBaseUnits,
+                                  },
+                                ]
+                              : []),
+                          ]}
+                        />
 
                         <div className="inline-flex items-center bg-white border border-[#E2E8F0] rounded-lg h-10 sm:h-8 overflow-hidden">
                           <button

@@ -10,6 +10,7 @@ import {
   Input,
   ModalDialog,
   SectionHeader,
+  SelectDropdown,
   StatusBadge,
 } from '@/components/ui/Primitives';
 import { getAllSections, REVIEW_SECTION } from '@/services/pharmacySelectors';
@@ -170,10 +171,11 @@ export function RackManagementPage() {
             <span className="text-xs font-semibold text-[#64748B]">
               Rack
             </span>
-            <select
+            <SelectDropdown
+              aria-label="Rack"
               value={rackCode}
-              onChange={(e) => {
-                const code = e.target.value;
+              wrapperClassName="w-full"
+              onChange={(code) => {
                 setRackCode(code);
                 const existing = snapshot.racks.find((r) => r.code === code);
                 if (existing) {
@@ -181,15 +183,14 @@ export function RackManagementPage() {
                   setRackDesc(existing.description);
                 }
               }}
-              className="w-full h-10 px-3 rounded-lg border border-[#E2E8F0] bg-white text-sm"
-            >
-              <option value="">Select rack</option>
-              {snapshot.racks.map((r) => (
-                <option key={r.code} value={r.code}>
-                  Rack {r.code} — {r.name}
-                </option>
-              ))}
-            </select>
+              options={[
+                { value: '', label: 'Select rack' },
+                ...snapshot.racks.map((r) => ({
+                  value: r.code,
+                  label: `Rack ${r.code} — ${r.name}`,
+                })),
+              ]}
+            />
           </label>
           <Input
             label="Rack Name"
@@ -244,19 +245,18 @@ export function RackManagementPage() {
             </p>
             <label className="block space-y-1.5">
               <span className="text-xs font-semibold text-[#64748B]">Destination Section</span>
-              <select
+              <SelectDropdown
+                aria-label="Destination Section"
                 value={destSection}
-                onChange={(e) => setDestSection(e.target.value)}
-                className="w-full h-10 px-3 rounded-lg border border-[#E2E8F0] bg-white text-sm"
-              >
-                {allSections
+                onChange={setDestSection}
+                wrapperClassName="w-full"
+                options={allSections
                   .filter((s) => s.code !== moveTarget.loc.sectionCode)
-                  .map((s) => (
-                    <option key={s.code} value={s.code}>
-                      {s.code}
-                    </option>
-                  ))}
-              </select>
+                  .map((s) => ({
+                    value: s.code,
+                    label: s.code,
+                  }))}
+              />
             </label>
             <Input
               label="Units to Move"

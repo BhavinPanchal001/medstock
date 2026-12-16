@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { RotateCcw, RotateCw } from 'lucide-react';
-import { Button, Input } from '@/components/ui/Primitives';
+import { ImagePlus, RotateCcw, RotateCw, Upload } from 'lucide-react';
+import { Button, Input, SelectDropdown } from '@/components/ui/Primitives';
 import { readBillImage, recognizeBill, recognizeBillTable, straightenBill, type ImagePoint } from '@/services/purchaseBillImage';
 import type { PurchaseTableLayout } from '@/services/purchaseBillTable';
 import { parsePurchaseBillText, type ScannedPurchaseBill } from '@/services/purchaseBillText';
@@ -8,6 +8,7 @@ import { parsePurchaseBillText, type ScannedPurchaseBill } from '@/services/purc
 const cornerNames = ['top left', 'top right', 'bottom right', 'bottom left'];
 
 export function PurchaseBillScan({ onReview }: { onReview: (bill: ScannedPurchaseBill, photo: string) => void }) {
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const [photo, setPhoto] = useState<File | null>(null);
   const [rotation, setRotation] = useState(0);
   const [corners, setCorners] = useState<ImagePoint[]>([]);
@@ -97,27 +98,89 @@ export function PurchaseBillScan({ onReview }: { onReview: (bill: ScannedPurchas
     }
   }
 
+  const handleFileSelected = (file: File | null) => {
+    setPhoto(file);
+    setRotation(0);
+    setCorners([]);
+    setSource(null);
+    setText('');
+    setRecognizedBill(null);
+    setGeminiReviewPhoto('');
+    setGeminiUpload(null);
+    setError('');
+  };
+
   return (
     <div className="space-y-4">
-      <Input label="Invoice photo" type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={(event) => {
-        setPhoto(event.target.files?.[0] ?? null);
-        setRotation(0);
-        setCorners([]);
-        setSource(null);
-        setText('');
-        setRecognizedBill(null);
-        setGeminiReviewPhoto('');
-        setGeminiUpload(null);
-        setError('');
-      }} />
+      <div className="space-y-1.5">
+        <span className="block text-xs font-semibold text-[#64748B]">Invoice photo</span>
+        <input
+          ref={fileInputRef}
+          type="file"
+          aria-label="Invoice photo"
+          accept="image/jpeg,image/png,image/webp"
+          disabled={busy}
+          className="sr-only"
+          onChange={(event) => handleFileSelected(event.target.files?.[0] ?? null)}
+        />
+        <div
+          onDragOver={(event) => event.preventDefault()}
+          onDrop={(event) => {
+            event.preventDefault();
+            if (busy) return;
+            const dropped = event.dataTransfer.files?.[0] ?? null;
+            if (dropped) handleFileSelected(dropped);
+          }}
+          className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-dashed border-[#CBD5E1] bg-[#F8FAFC] p-3.5 transition-colors hover:border-[#0F766E]/60"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-[#CCFBF1] text-[#0F766E]">
+              <ImagePlus className="size-5" />
+            </div>
+            <div className="min-w-0">
+              <p className="truncate text-sm font-semibold text-[#172B36]">
+                {photo ? photo.name : 'Upload supplier invoice photo'}
+              </p>
+              <p className="text-xs text-[#64748B]">
+                {photo
+                  ? `${(photo.size / 1024).toFixed(0)} KB · Click to replace`
+                  : 'JPG, PNG, or WebP · Drag & drop or browse'}
+              </p>
+            </div>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={busy}
+            onClick={() => fileInputRef.current?.click()}
+            className="shrink-0"
+          >
+            <Upload className="size-4" />
+            {photo ? 'Change photo' : 'Choose photo'}
+          </Button>
+        </div>
+      </div>
       {photo && (
         <div className="space-y-2">
           <div className="grid gap-2 sm:grid-cols-2">
             <label className="space-y-1 text-sm font-medium text-slate-600">
               <span>Scan mode</span>
-              <select className="w-full rounded-lg border border-slate-200 bg-white p-2" value={scanMode}
-                disabled={busy} onChange={(event) => {
-                  const next = event.target.value as typeof scanMode;
+              <SelectDropdown
+                aria-label="Scan mode"
+                value={scanMode}
+                disabled={busy}
+                wrapperClassName="w-full"
+                options={[
+                  { value: '', label: 'Full bill (automatic)' },
+                  ...(import.meta.env.DEV
+                    ? [{ value: 'gemini', label: 'Gemini Hydrogen (cloud scan)' }]
+                    : []),
+                  { value: 'parita', label: 'Parita Distributors table' },
+                  { value: 'deep', label: 'Deep Distributors table' },
+                ]}
+                onChange={(val) => {
+                  const next = val as typeof scanMode;
                   setScanMode(next);
                   setCorners([]);
                   setGeminiUpload(null);
@@ -127,12 +190,8 @@ export function PurchaseBillScan({ onReview }: { onReview: (bill: ScannedPurchas
                     setText('');
                   }
                   setError('');
-                }}>
-                <option value="">Full bill (automatic)</option>
-                {import.meta.env.DEV && <option value="gemini">Gemini Hydrogen (cloud scan)</option>}
-                <option value="parita">Parita Distributors table</option>
-                <option value="deep">Deep Distributors table</option>
-              </select>
+                }}
+              />
             </label>
             {tableLayout && <Input label="Printed medicine rows" type="number" min="1" max="80" step="1" disabled={busy}
               value={tableRowCount} onChange={(event) => setTableRowCount(event.target.value)} />}

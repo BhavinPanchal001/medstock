@@ -1,6 +1,6 @@
 import { loose, remember } from '@/utils/counter';
 import { useId, useState, type FormEvent, type ReactNode } from 'react';
-import { Button, Input } from '@/components/ui/Primitives';
+import { Button, Input, SelectDropdown } from '@/components/ui/Primitives';
 import { usePharmacyStore } from '@/store/usePharmacyStore';
 import type { Medicine, Rack, Supplier } from '@/types/pharmacy';
 import { toast } from 'sonner';
@@ -65,25 +65,23 @@ function PackagingLabelField({
       <label htmlFor={id} className="block text-xs font-semibold text-[#64748B]">
         {label}
       </label>
-      <select
+      <SelectDropdown
         id={id}
         name={custom ? undefined : name}
         value={selection}
-        onChange={(event) => setSelection(event.target.value)}
+        onChange={setSelection}
         disabled={disabled}
         required
-        className="h-11 sm:h-10 w-full rounded-lg border border-[#E2E8F0] bg-white px-3 text-base sm:text-sm disabled:bg-slate-50 disabled:text-slate-500"
-      >
-        <option value="" disabled>
-          Select {label.toLowerCase()}
-        </option>
-        {choices.map((value) => (
-          <option key={value} value={value}>
-            {value.charAt(0).toUpperCase() + value.slice(1)}
-          </option>
-        ))}
-        <option value={customLabelOption}>Custom…</option>
-      </select>
+        placeholder={`Select ${label.toLowerCase()}`}
+        wrapperClassName="w-full"
+        options={[
+          ...choices.map((value) => ({
+            value,
+            label: value.charAt(0).toUpperCase() + value.slice(1),
+          })),
+          { value: customLabelOption, label: 'Custom…' },
+        ]}
+      />
       {custom && <Input label={`Custom ${label.toLowerCase()}`} name={name} required />}
     </div>
   );
@@ -241,19 +239,18 @@ export function MedicineForm({
       />
       <label className="space-y-1.5 text-xs font-semibold text-slate-600">
         <span>Prescription category</span>
-        <select
+        <SelectDropdown
           name="schedule"
           required
           defaultValue={existing?.scheduleType ?? ''}
-          className="block h-11 sm:h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-base sm:text-sm"
-        >
-          <option value="" disabled>
-            Select category
-          </option>
-          <option value="OTC">OTC</option>
-          <option value="H">Schedule H</option>
-          <option value="H1">Schedule H1</option>
-        </select>
+          placeholder="Select category"
+          wrapperClassName="w-full"
+          options={[
+            { value: 'OTC', label: 'OTC' },
+            { value: 'H', label: 'Schedule H' },
+            { value: 'H1', label: 'Schedule H1' },
+          ]}
+        />
       </label>
     </SetupForm>
   );

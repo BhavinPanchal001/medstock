@@ -13,6 +13,7 @@ import {
   Input,
   KpiCard,
   ModalDialog,
+  SelectDropdown,
   SectionHeader,
 } from '@/components/ui/Primitives';
 import { STORE_ID } from '@/mock/seedData';
@@ -153,29 +154,30 @@ export function AccountsPage() {
           />
           <label className="block space-y-1.5">
             <span className="text-xs font-semibold text-[#64748B]">Category</span>
-            <select
+            <SelectDropdown
+              aria-label="Category"
               value={category}
-              onChange={(e) => setCategory(e.target.value)}
-              className="w-full h-10 px-3 rounded-lg border border-[#E2E8F0] bg-white text-sm"
-            >
-              {['Utilities', 'Supplies', 'Maintenance', 'Rent', 'Staff'].map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
+              onChange={setCategory}
+              wrapperClassName="w-full"
+              options={['Utilities', 'Supplies', 'Maintenance', 'Rent', 'Staff'].map((c) => ({
+                value: c,
+                label: c,
+              }))}
+            />
           </label>
           <label className="block space-y-1.5">
             <span className="text-xs font-semibold text-[#64748B]">Payment Mode</span>
-            <select
+            <SelectDropdown
+              aria-label="Payment Mode"
               value={method}
-              onChange={(e) => setMethod(e.target.value as PaymentMethod)}
-              className="w-full h-10 px-3 rounded-lg border border-[#E2E8F0] bg-white text-sm"
-            >
-              <option value="cash">CASH</option>
-              <option value="upi">UPI</option>
-              <option value="card">CARD</option>
-            </select>
+              onChange={(val) => setMethod(val as PaymentMethod)}
+              wrapperClassName="w-full"
+              options={[
+                { value: 'cash', label: 'CASH' },
+                { value: 'upi', label: 'UPI' },
+                { value: 'card', label: 'CARD' },
+              ]}
+            />
           </label>
           <div className="flex justify-end gap-2 pt-2">
             <Button variant="outline" onClick={() => setExpenseOpen(false)}>

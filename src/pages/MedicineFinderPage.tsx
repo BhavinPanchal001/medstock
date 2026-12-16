@@ -22,6 +22,7 @@ import {
   Card,
   EmptyState,
   ModalDialog,
+  SelectDropdown,
   StatusBadge,
 } from '@/components/ui/Primitives';
 import { useDebounce } from '@/hooks/useDebounce';
@@ -157,7 +158,7 @@ export function MedicineFinderPage() {
                 setQueryInput(sample);
                 setFinderFocus('', sample);
               }}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] hover:bg-[#CCFBF1]/50 hover:border-[#0F766E]/40 text-xs font-semibold text-[#172B36] cursor-pointer"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] hover:bg-[#CCFBF1]/50 dark:hover:bg-teal-950/50 hover:border-[#0F766E]/40 text-xs font-semibold text-[#172B36] cursor-pointer"
             >
               <Zap className="w-3 h-3 text-[#0F766E]" />
               {sample}
@@ -202,7 +203,7 @@ export function MedicineFinderPage() {
           {selectedMed && (
             <Card className="p-4 sm:p-5 space-y-4">
               {/* Prominent Rack Location Highlight */}
-              <div className="rounded-xl border border-[#0F766E]/25 bg-[#CCFBF1]/45 p-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="rounded-xl border border-[#0F766E]/25 dark:border-teal-700/50 bg-[#CCFBF1]/45 dark:bg-teal-950/40 p-3 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <div className="w-9 h-9 rounded-lg bg-[#0F766E] text-white flex items-center justify-center shrink-0">
                     <MapPin className="w-4 h-4" />
@@ -433,19 +434,18 @@ export function MedicineFinderPage() {
             </p>
             <label className="block space-y-1.5">
               <span className="text-xs font-semibold text-[#64748B]">Destination Section</span>
-              <select
+              <SelectDropdown
+                aria-label="Destination Section"
                 value={destSection}
-                onChange={(e) => setDestSection(e.target.value)}
-                className="w-full h-10 px-3 rounded-lg border border-[#E2E8F0] bg-white text-sm"
-              >
-                {allSections
+                onChange={setDestSection}
+                wrapperClassName="w-full"
+                options={allSections
                   .filter((s) => s.code !== transferTarget.loc.sectionCode)
-                  .map((s) => (
-                    <option key={s.code} value={s.code}>
-                      {s.code} ({s.label})
-                    </option>
-                  ))}
-              </select>
+                  .map((s) => ({
+                    value: s.code,
+                    label: `${s.code} (${s.label})`,
+                  }))}
+              />
             </label>
             <label className="block space-y-1.5">
               <span className="text-xs font-semibold text-[#64748B]">

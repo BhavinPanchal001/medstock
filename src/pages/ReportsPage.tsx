@@ -5,6 +5,7 @@ import {
   Button,
   Card,
   SectionHeader,
+  SelectDropdown,
   StatusBadge,
 } from '@/components/ui/Primitives';
 import {
@@ -95,18 +96,16 @@ export function ReportsPage() {
         ))}
       </div>
 
-      <select
+      <SelectDropdown
         aria-label="Date range"
         value={dateRange}
-        onChange={(e) => setDateRange(e.target.value)}
-        className="h-11 sm:h-10 px-3 rounded-lg border border-[#E2E8F0] bg-white text-base sm:text-sm w-full sm:w-60"
-      >
-        {['Today', 'Last 7 Days', 'Last 30 Days', 'All Demo Data'].map((d) => (
-          <option key={d} value={d}>
-            {d}
-          </option>
-        ))}
-      </select>
+        onChange={setDateRange}
+        wrapperClassName="w-full sm:w-60"
+        options={['Today', 'Last 7 Days', 'Last 30 Days', 'All Demo Data'].map((d) => ({
+          value: d,
+          label: d,
+        }))}
+      />
 
       <Card className="p-4 sm:p-5 space-y-3">
         <div className="flex items-center justify-between gap-2">

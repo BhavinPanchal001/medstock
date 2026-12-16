@@ -11,6 +11,7 @@ import {
   ModalDialog,
   RowActionMenu,
   SectionHeader,
+  SelectDropdown,
   StatusBadge,
 } from '@/components/ui/Primitives';
 import { getTotalAvailableUnits } from '@/services/pharmacySelectors';
@@ -147,18 +148,13 @@ export function MedicinesPage() {
         subtitle="Manage brands, salts, HSN codes, GST rates & minimum stock thresholds"
         action={
           <>
-            <select
+            <SelectDropdown
               aria-label="Filter by category"
               value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value)}
-              className="hidden sm:block h-10 px-3 rounded-lg border border-[#E2E8F0] bg-white text-sm"
-            >
-              {categories.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
+              onChange={setCategoryFilter}
+              wrapperClassName="hidden sm:block min-w-[160px]"
+              options={categories.map((c) => ({ value: c, label: c }))}
+            />
             <Button
               variant="outline"
               className="sm:hidden"

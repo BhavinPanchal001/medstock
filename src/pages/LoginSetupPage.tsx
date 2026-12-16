@@ -1,13 +1,16 @@
 import { useState } from 'react';
-import { ArrowRight, FlaskConical, Info, Pill, Shield, Store, UserCheck } from 'lucide-react';
+import { ArrowRight, FlaskConical, Info, Moon, Pill, Shield, Store, Sun, UserCheck } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button, Card, Input } from '@/components/ui/Primitives';
 import { usePharmacyStore } from '@/store/usePharmacyStore';
+import { useThemeStore } from '@/store/useThemeStore';
 
 export function LoginSetupPage() {
   const snapshot = usePharmacyStore((s) => s.snapshot);
   const loginAs = usePharmacyStore((s) => s.loginAs);
   const updateStoreProfile = usePharmacyStore((s) => s.updateStoreProfile);
+  const theme = useThemeStore((s) => s.theme);
+  const toggleTheme = useThemeStore((s) => s.toggleTheme);
 
   const [showSetup, setShowSetup] = useState(false);
   const [name, setName] = useState(snapshot.storeProfile.name);
@@ -44,10 +47,21 @@ export function LoginSetupPage() {
               </p>
             </div>
           </div>
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#FFFBEB] border border-[#D97706]/30 text-[#D97706] text-xs font-bold">
-            <FlaskConical className="w-3.5 h-3.5" />
-            DEMO MODE • No Server Required
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#FFFBEB] border border-[#D97706]/30 text-[#D97706] text-xs font-bold">
+              <FlaskConical className="w-3.5 h-3.5" />
+              DEMO MODE • No Server Required
+            </span>
+            <button
+              type="button"
+              onClick={toggleTheme}
+              title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+              aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+              className="p-2 rounded-lg border border-[#E2E8F0] bg-white text-[#64748B] hover:bg-[#F8FAFC] cursor-pointer"
+            >
+              {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            </button>
+          </div>
         </div>
 
         <div className="flex items-start gap-2.5 p-3.5 rounded-xl bg-[#F0F9FF] border border-[#0369A1]/20 text-xs sm:text-sm text-[#172B36]">
@@ -79,7 +93,7 @@ export function LoginSetupPage() {
                   key={member.id}
                   type="button"
                   onClick={() => handleEnter(member.id)}
-                  className="flex items-center gap-3 p-3.5 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] hover:border-[#0F766E] hover:bg-[#CCFBF1]/30 text-left transition-colors cursor-pointer"
+                  className="flex items-center gap-3 p-3.5 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] hover:border-[#0F766E] hover:bg-[#CCFBF1]/30 dark:hover:bg-teal-950/40 text-left transition-colors cursor-pointer"
                 >
                   <div className="w-9 h-9 rounded-full bg-[#CCFBF1] text-[#0F766E] flex items-center justify-center shrink-0">
                     <Icon className="w-4 h-4" />
