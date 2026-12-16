@@ -258,7 +258,14 @@ test('atomic stock import, search, duplicate identities, rack boundaries and rep
   await call('/stock/import', { entries: [entry] });
   const [found] = await call('/medicines?q=demo');
   await call('/medicines/' + found.id, { ...med, unitsPerPack: 11 }, 409, '', token, 'PUT');
-  await call('/racks', { code: 'C', name: 'C', shelves: 1, sectionsPerShelf: 1 }, 422);
+  await call(
+    '/racks/C',
+    { code: 'C', name: 'C', shelves: 1, sectionsPerShelf: 1 },
+    422,
+    '',
+    token,
+    'PUT',
+  );
   await call('/expenses', {
     title: 'Rent',
     category: 'Store',
@@ -537,3 +544,55 @@ test(
     assert.equal(provider.mock.callCount(), 2);
   },
 );
+
+test('workspace grants, atomic profile, stale sessions, missing records and audit', async () => {
+  const w = await call('/workspace');
+  const staff = {
+    ...w.staff[0],
+    name: 'Clerk',
+    isActive: true,
+    phone: '9000000019',
+    password,
+    role: 'cashier',
+    permissions: {
+      ...w.staff[0].permissions,
+      staffSettings: false,
+      purchases: false,
+      inventoryAdjust: false,
+      reports: false,
+      expiryReturn: false,
+    },
+  };
+  delete staff.id;
+  const created = await call('/staff', staff);
+  const session = (await call('/auth/login', { phone: staff.phone, password })).token;
+  const limited = await call('/workspace', undefined, 200, '', session);
+  assert.deepEqual(limited.staff, [created]);
+  for (const key of ['expenses', 'purchases', 'payments', 'suppliers'])
+    assert.deepEqual(limited[key], []);
+  await call('/configuration', {}, 403, '', session, 'PUT');
+  await call('/medicines/missing', undefined, 404);
+  await call('/racks', { code: 'A', name: 'Duplicate', shelves: 1, sectionsPerShelf: 1 }, 409);
+  const profile = { name: 'Testing' };
+  await call('/configuration', { profile, settings: {} }, 422, '', token, 'PUT');
+  assert.deepEqual(await call('/store'), w.storeProfile);
+  await call('/configuration', { profile, settings: w.settings }, 200, 'config', token, 'PUT');
+  assert.equal((await call('/store')).name, profile.name);
+  assert.equal((await pool.query("SELECT * FROM audit WHERE path='put /configuration'")).rowCount, 1);
+  await pool.query("UPDATE sessions SET expires_at=now()-interval '1 second' WHERE staff_id=$1", [
+    created.id,
+  ]);
+  await call('/auth/me', undefined, 401, '', session);
+  await call('/auth/login', { phone: staff.phone, password: randomUUID() }, 401);
+});
+test('purchase and draft consumption commit or roll back together', async () => {
+  const { purchase } = await fixture();
+  const draft = await call('/drafts', { kind: 'purchase', label: 'Receipt', payload: purchase });
+  const input = { ...purchase, draftId: draft.id };
+  await call('/purchases', { ...input, reconciliation: { printedTotalPaise: 0 } }, 422);
+  assert.equal((await call('/drafts'))[0].id, draft.id);
+  const posted = await call('/purchases', input, 200, 'post-draft');
+  assert.equal((await call('/purchases', input, 200, 'post-draft')).id, posted.id);
+  assert.deepEqual(await call('/drafts'), []);
+  await call('/purchases', input, 409);
+});

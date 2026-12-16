@@ -141,6 +141,8 @@ export async function reports(db: Db, query: Record<string, unknown>) {
     payablesPaise,
     expensePaise,
     cashBalancePaise,
+    salesCount: period.length,
+    purchasesCount: receipts.length,
     salesPaise: sum(period, (i) => i.totalPaise),
     profitPaise: sum(period, (i) => i.totalPaise - i.gstPaise - i.totalCostPaise),
     salesGstPaise: sum(period, (i) => i.gstPaise),

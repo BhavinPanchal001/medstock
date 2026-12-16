@@ -32,6 +32,7 @@ export const profile = z.strictObject({
   gstin: optional,
   drugLicenceNo: optional,
 });
+export const configuration = z.strictObject({ profile, settings });
 export const customer = z.strictObject(contact);
 export const supplier = z.strictObject({
   ...contact,
@@ -105,6 +106,7 @@ export const transfer = z.strictObject({
   quantityBaseUnits: quantity,
 });
 export const purchase = z.strictObject({
+  draftId: id.optional(),
   supplierId: id,
   invoiceNumber: required,
   invoiceDate: day,

@@ -153,8 +153,14 @@ export function createApp(pool: pg.Pool) {
     await db.query('UPDATE store SET settings=$1', [settings]);
     return settings;
   });
+  put('/configuration', ['staffSettings'], async ({ db, body }) => {
+    const data = s.configuration.parse(body);
+    const profile = { ...data.profile, storeId: 'store' };
+    await db.query('UPDATE store SET profile=$1, settings=$2', [profile, data.settings]);
+    return { profile, settings: data.settings };
+  });
   const access: Record<Table, Permission[]> = {
-    staff: ['staffSettings'],
+    staff: ['owner'],
     medicines: [],
     batches: [],
     locations: [],
@@ -238,10 +244,24 @@ export function createApp(pool: pg.Pool) {
     });
     get('/' + table + '/:id', access[table], ({ db, id }) => one(db, table, id));
   }
-  get('/snapshot', ['owner'], async ({ db, shop }) => {
+  const readWorkspace = async ({ db, shop, user }: Context) => {
     const data: Partial<Record<Table, unknown>> = {};
-    for (const table of Object.keys(access) as Table[])
-      data[table] = await list(db, table, recent.has(table) ? 'ORDER BY seq DESC' : 'ORDER BY id');
+    for (const table of Object.keys(access) as Table[]) {
+      const keys = access[table];
+      const allowed =
+        !keys.length ||
+        user.role === 'owner' ||
+        keys.some((key) => key !== 'owner' && user.permissions[key]);
+      if (allowed) {
+        data[table] = await list(db, table, recent.has(table) ? 'ORDER BY seq DESC' : 'ORDER BY id');
+      } else if (table === 'movements' && user.permissions.billing) {
+        data[table] = await list(
+          db,
+          table,
+          "WHERE data->>'type' IN ('sale','saleReturn') ORDER BY seq DESC",
+        );
+      } else data[table] = table === 'staff' ? [user] : [];
+    }
     return {
       ...data,
       storeProfile: shop.profile,
@@ -249,16 +269,23 @@ export function createApp(pool: pg.Pool) {
       invoiceCounter: shop.invoice_counter,
       idCounter: 0,
     };
-  });
+  };
+  get('/snapshot', ['owner'], readWorkspace);
+  get('/workspace', [], async (ctx) => ({ ...(await readWorkspace(ctx)), activeStaffId: ctx.user.id }));
   post('/staff', ['owner'], ({ db, body }) => editStaff(db, s.staff.parse(body)));
   put('/staff/:id', ['owner'], ({ db, id, body }) => editStaff(db, s.staff.parse(body), id));
   post('/medicines', ['inventoryAdjust', 'purchases'], ({ db, body }) => stock.medicine(db, body));
   put('/medicines/:id', ['inventoryAdjust'], ({ db, id, body }) => stock.medicine(db, body, id));
-  put('/racks/:id', ['inventoryAdjust'], ({ db, id, body }) => {
+  put('/racks/:id', ['inventoryAdjust'], async ({ db, id, body }) => {
+    await one(db, 'racks', id);
     check(s.rack.parse(body).code === id, 'Rack code mismatch');
     return stock.rack(db, body);
   });
-  post('/racks', ['inventoryAdjust'], ({ db, body }) => stock.rack(db, body));
+  post('/racks', ['inventoryAdjust'], async ({ db, body }) => {
+    const rack = s.rack.parse(body);
+    check(!(await list(db, 'racks', 'WHERE id=$1', [rack.code])).length, 'Rack already exists', 409);
+    return stock.rack(db, rack);
+  });
   post('/customers', ['billing'], ({ db, body }) =>
     save(db, 'customers', {
       ...s.customer.parse(body),
@@ -315,7 +342,17 @@ export function createApp(pool: pg.Pool) {
   post('/sales/:id/return', ['billing'], ({ db, id, body, user }) =>
     bills.returnSale(db, id, body, user.name),
   );
-  post('/purchases', ['purchases'], ({ db, body, user }) => bills.receive(db, body, user.name));
+  post('/purchases', ['purchases'], async ({ db, body, user }) => {
+    const input = s.purchase.parse(body);
+    if (input.draftId) {
+      const result = await db.query(
+        "DELETE FROM drafts WHERE id=$1 AND staff_id=$2 AND kind='purchase'",
+        [input.draftId, user.id],
+      );
+      check(result.rowCount, 'Purchase draft no longer available', 409);
+    }
+    return bills.receive(db, input, user.name);
+  });
   post('/purchases/:id/return', ['purchases'], ({ db, id, body, user }) =>
     bills.returnPurchase(db, id, body, user.name),
   );
@@ -334,8 +371,12 @@ export function createApp(pool: pg.Pool) {
     async ({ db, user }) =>
       (
         await db.query(
-          'SELECT id,data,created_at FROM drafts WHERE staff_id=$1 ORDER BY created_at DESC',
-          [user.id],
+          "SELECT id,data,created_at FROM drafts WHERE staff_id=$1 AND ((kind='bill' AND $2) OR (kind='purchase' AND $3)) ORDER BY created_at DESC",
+          [
+            user.id,
+            user.role === 'owner' || user.permissions.billing,
+            user.role === 'owner' || user.permissions.purchases,
+          ],
         )
       ).rows,
   );
@@ -369,6 +410,7 @@ export function createApp(pool: pg.Pool) {
       user.id,
     ]);
     check(result.rowCount, 'Draft not found', 404);
+    permit(user, result.rows[0].data.kind === 'purchase' ? 'purchases' : 'billing');
     return result.rows[0].data;
   });
   app.use((_req, res) => {
