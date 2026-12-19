@@ -99,6 +99,7 @@ Post to `/sales` to sell one strip for 1,050 paise, leaving 100 units.
 Use Node 24. Run npm ci at both the repository root and in server. The browser test imports the client's spreadsheet parser. Run npm run build at the root and npm run check in server. In server, set TEST_DATABASE_URL to a disposable loopback PostgreSQL database with schema creation privileges. Set BROWSER_BIN to an absolute Chromium executable path.
 
 - Run npm test for API checks and the integrated browser workflow. Without BROWSER_BIN the browser cases are skipped.
+- Run `node test/excel.mjs` in `server` with the same database and Chromium settings after building the client. It downloads the starter workbook, checks all 24 fields after a reload and in PostgreSQL, and tests legacy files, invalid rows, 1,000 items and retry after a lost response.
 - Run ENGINE=firefox node --test test/browser.test.mjs or ENGINE=webkit node --test test/browser.test.mjs with matching Playwright browsers installed and BROWSER_BIN still set.
 - Use node test/operations.mjs with a disposable cluster, CREATEDB and matching pg_dump and pg_restore on PATH. The test needs port 18088.
 - Set ORIGINAL_DIST to the absolute path of a production build of main at fc3b0e2 and run node test/upgrade.mjs for service worker and layout checks.

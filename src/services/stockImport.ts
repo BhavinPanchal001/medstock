@@ -3,7 +3,7 @@ import type { Medicine, OpeningStockEntry, PharmacyDatabaseSnapshot } from '@/ty
 
 export interface StockImportEntry {
   row: number;
-  medicine: Omit<Medicine, 'id' | 'storeId' | 'packOnly'>;
+  medicine: Omit<Medicine, 'id' | 'storeId'>;
   opening?: Omit<OpeningStockEntry, 'medicineId'>;
 }
 
@@ -38,6 +38,7 @@ export const stockImportColumns = {
   mrp: 'MRP per pack',
   saleRate: 'Selling price per pack',
   cost: 'Cost per pack',
+  packOnly: 'Allow loose sales',
 } as const;
 
 const openingColumns = ['batchNumber', 'expiry', 'manufactured', 'sectionCode', 'mrp', 'saleRate', 'cost'] as const;
@@ -109,7 +110,10 @@ export function parseStockImportRow(row: number, cells: StockImportCells, initia
       if (required) errors.push(stockImportColumns[field] + ' is required.');
       return '';
     }
-    if (typeof value === 'string') return value.trim();
+    if (typeof value === 'string') {
+      if (value.normalize('NFKC').trim().length > 250) errors.push(stockImportColumns[field] + ' exceeds 250 characters.');
+      return value.trim();
+    }
     if (identifier && typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value < 1e15) return String(value);
     errors.push(stockImportColumns[field] + ' must be text.');
     return '';
@@ -143,7 +147,12 @@ export function parseStockImportRow(row: number, cells: StockImportCells, initia
   if (prescription && prescription !== 'OTC' && prescription !== 'H' && prescription !== 'H1') {
     errors.push('Prescription category must be OTC, H or H1.');
   }
+  const allowLoose = readText('packOnly').toLowerCase();
+  if (allowLoose && !['yes', 'no'].includes(allowLoose)) {
+    errors.push('Allow loose sales must be Yes or No. Leave blank for Yes.');
+  }
   const medicine: StockImportEntry['medicine'] = {
+    packOnly: allowLoose === 'no',
     brandName: readText('brandName', true),
     manufacturer: readText('manufacturer', true),
     genericSalt: readText('genericSalt'),
@@ -152,17 +161,17 @@ export function parseStockImportRow(row: number, cells: StockImportCells, initia
     category: readText('category') || 'Other',
     baseUnitLabel: readText('baseUnitLabel', true),
     packUnitLabel: readText('packUnitLabel', true),
-    unitsPerPack: readNumber('unitsPerPack', { min: 1, fallback: 1 }),
-    stripsPerBox: readNumber('stripsPerBox', { min: 1, fallback: 1 }),
+    unitsPerPack: readNumber('unitsPerPack', { min: 1, max: 100000, fallback: 1 }),
+    stripsPerBox: readNumber('stripsPerBox', { min: 1, max: 100000, fallback: 1 }),
     barcode: readText('barcode', false, true),
     hsnCode: readText('hsnCode', false, true),
     gstPercent: readNumber('gstPercent', { max: 100, scale: 100, fallback: 0 }),
-    minStockUnits: readNumber('minStockUnits', { fallback: 0 }),
+    minStockUnits: readNumber('minStockUnits', { max: 10000000, fallback: 0 }),
     scheduleType: prescription as Medicine['scheduleType'],
   };
 
   const hasBatch = openingColumns.some((field) => !isBlankImportCell(cells[field]));
-  const quantity = readNumber('quantity', hasBatch ? { min: 1 } : { fallback: 0 });
+  const quantity = readNumber('quantity', { max: 10000000, ...(hasBatch ? { min: 1 } : { fallback: 0 }) });
   let opening: StockImportEntry['opening'];
   if (hasBatch || quantity > 0) {
     const batchNumber = readText('batchNumber', true, true);
@@ -176,9 +185,9 @@ export function parseStockImportRow(row: number, cells: StockImportCells, initia
     if (manufacture && expiry && manufacture.date > expiry.date) {
       errors.push('Manufacturing date must be on or before expiry.');
     }
-    const mrp = readNumber('mrp', { min: 0.01, scale: 100 });
-    const saleRate = readNumber('saleRate', { min: 0.01, scale: 100 });
-    const cost = readNumber('cost', { scale: 100, fallback: 0 });
+    const mrp = readNumber('mrp', { min: 0.01, max: 10000000, scale: 100 });
+    const saleRate = readNumber('saleRate', { min: 0.01, max: 10000000, scale: 100 });
+    const cost = readNumber('cost', { max: 10000000, scale: 100, fallback: 0 });
     if (mrp > 0 && saleRate > mrp) errors.push('Selling price per pack must be within MRP.');
     opening = {
       quantityBaseUnits: quantity,

@@ -60,6 +60,10 @@ export async function readStockWorkbook(file: File): Promise<StockImportRow[]> {
       cells[field] = invalidImportCell;
       continue;
     }
+    if (field === 'gstPercent' && typeof value === 'number' && String(cell.z).includes('%')) {
+      errors.push('Use Number format in ' + address + ' and enter 5 for 5% GST.');
+      continue;
+    }
     // Keep a zero-padded numeric identifier if Excel displays it with a simple zero mask.
     const isIdentifier = field === 'barcode' || field === 'hsnCode' || field === 'batchNumber';
     cells[field] = isIdentifier && typeof value === 'number' && Number.isSafeInteger(value) &&
