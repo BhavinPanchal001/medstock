@@ -425,10 +425,11 @@ export function MedicineStockPage() {
                         </Button>
                         {location.quantityBaseUnits > 0 && (
                           <Link
-                            className={stockLinkClass}
+                            className="inline-flex items-center gap-1 rounded-md border border-teal-700 px-3 py-2 text-sm font-semibold text-teal-700 hover:bg-teal-50"
                             to={`/racks?section=${encodeURIComponent(location.sectionCode)}`}
                           >
-                            Shelf / move
+                            <ArrowLeftRight className="size-4" />
+                            Move to shelf
                           </Link>
                         )}
                         {sellableLocations.has(location.id) &&
