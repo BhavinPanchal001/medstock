@@ -167,3 +167,49 @@ and do not give customers direct database access.
 
 Integration test: run `TEST_DATABASE_URL=... node --test test/tenants.test.ts`
 against a disposable PostgreSQL database, never a live customer database.
+
+## Super Admin web portal
+
+The platform administrator is separate from pharmacy staff. Configure
+`SUPER_ADMIN_EMAIL` and a unique `SUPER_ADMIN_PASSWORD` (16–128 characters)
+as protected API runtime environment variables. The first API startup
+initializes the singleton administrator with a salted password hash. There is
+no default password and no public registration route. Setting these
+variables again does not overwrite an existing administrator. To explicitly
+rotate/reset administrator credentials, run `npm run platform:reset-admin`
+in the trusted operator environment with the new protected variables. This
+revokes all platform sessions. Never commit credentials or expose them in
+frontend build variables.
+
+Open `/medstock/super-admin` on the web application (or use the Super Admin
+sign-in link on the store login page). The portal includes:
+
+- Separate, eight-hour platform sessions; pharmacy staff tokens cannot access
+  platform endpoints and platform tokens cannot access pharmacy APIs.
+- Configurable plans (name, INR price, access-period days, trial days, active
+  status); no prices are hard-coded. Inactive plans cannot be assigned to
+  new accounts, but existing access periods are not changed.
+- Store onboarding with an initial owner, unique store code, plan and initial
+  trial or paid period. Database provisioning, owner, subscription and audit
+  commit atomically. Private pharmacy business records are not exposed to
+  platform administrators; directory shows store/contact and aggregate counts.
+- Suspension revokes staff sessions; reactivation does not override an
+  expired subscription. Subscription expiry is enforced on every tenant API
+  request and sign-in. To renew, select a plan, trial/paid status and inclusive
+  India expiry date. Renewal requires staff to sign in again.
+- Manual payment recording in paise, method, date and per-store unique
+  transaction/receipt reference. Recording a payment does not charge a
+  customer or renew access. Renew access separately after payment verification.
+  Payment totals represent receipts recorded by the operator, not bank-verified
+  revenue; latest 100 payment and audit rows are shown.
+- The original `main` store remains protected and legacy CLI-provisioned stores
+  without a subscription retain access until an operator assigns one.
+  Existing inventory and billing behavior remain unchanged.
+
+Deployment order: back up the database, configure protected runtime bootstrap
+variables, deploy/migrate the API first, then publish the matching frontend.
+Verify two synthetic stores, expiry, role separation and admin login before
+customer rollout. No public signup, online payment gateway, recurring
+autopay, tax invoicing for subscriptions, usage quotas or MFA are included.
+Run `TEST_DATABASE_URL=... BROWSER_BIN=... node --test test/platform.test.ts`
+in a disposable PostgreSQL database after building the React frontend.

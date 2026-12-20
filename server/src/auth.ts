@@ -25,7 +25,7 @@ export function permit(actor: Tables['staff'], ...keys: Permission[]) {
     403,
   );
 }
-async function hash(secret: string, salt = randomBytes(16).toString('hex')) {
+export async function hash(secret: string, salt = randomBytes(16).toString('hex')) {
   return salt + ':' + ((await derive(secret, salt, 64)) as Buffer).toString('hex');
 }
 export async function createOwner(db: Db, env: NodeJS.ProcessEnv = process.env) {

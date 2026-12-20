@@ -1,4 +1,5 @@
 import express, { type Request, type ErrorRequestHandler } from 'express';
+import { platformRouter } from './platform.ts';
 import { rateLimit } from 'express-rate-limit';
 import { randomUUID } from 'node:crypto';
 import type pg from 'pg';
@@ -65,6 +66,7 @@ export function createApp(pool: pg.Pool) {
   const api = express.Router();
   app.use('/api', api);
   api.use(express.json({ limit: '3mb' }));
+  api.use('/platform', platformRouter(pool));
   api.post(
     '/auth/login',
     rateLimit({ windowMs: 60000, limit: 30, standardHeaders: true, legacyHeaders: false }),
