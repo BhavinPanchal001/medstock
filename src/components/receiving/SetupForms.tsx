@@ -1,4 +1,7 @@
-import { loose, remember } from '@/utils/counter';
+import { OpeningStockFields } from './OpeningStockForm';
+import { readOpeningStock } from '@/services/openingStock';
+import { showError } from '@/services/api';
+import { loose } from '@/utils/counter';
 import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { Button, Input, SelectDropdown } from '@/components/ui/Primitives';
 import { usePharmacyStore } from '@/store/usePharmacyStore';
@@ -7,28 +10,43 @@ import { toast } from 'sonner';
 
 function SetupForm({
   children,
+  side,
   label,
   onCancel,
   onSubmit,
 }: {
   children: ReactNode;
+  side?: ReactNode;
   label: string;
   onCancel: () => void;
-  onSubmit: (values: FormData) => void;
+  onSubmit: (values: FormData) => Promise<void>;
 }) {
+  const [saving, setSaving] = useState(false);
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    onSubmit(new FormData(event.currentTarget));
+    if (saving) return;
+    setSaving(true);
+    onSubmit(new FormData(event.currentTarget))
+      .catch(showError)
+      .finally(() => setSaving(false));
   }
 
   return (
     <form className="space-y-4" onSubmit={submit}>
-      <div className="grid gap-3 sm:grid-cols-2">{children}</div>
+      <div className={side ? 'grid gap-5 lg:grid-cols-[1.15fr_1fr]' : undefined}>
+        <div className="min-w-0">
+          {side && <h4 className="mb-4 text-sm font-bold">Medicine details</h4>}
+          <div className="grid gap-3 sm:grid-cols-2">{children}</div>
+        </div>
+        {side}
+      </div>
       <div className="flex justify-end gap-2">
-        <Button type="button" variant="outline" onClick={onCancel}>
+        <Button type="button" variant="outline" onClick={onCancel} disabled={saving}>
           Back
         </Button>
-        <Button type="submit">{label}</Button>
+        <Button type="submit" disabled={saving}>
+          {saving ? 'Saving…' : label}
+        </Button>
       </div>
     </form>
   );
@@ -47,12 +65,14 @@ function PackagingLabelField({
   name,
   options,
   initialValue = '',
+  onLabelChange,
   disabled,
 }: {
   label: string;
   name: string;
   options: string[];
   initialValue?: string;
+  onLabelChange?: (label: string) => void;
   disabled: boolean;
 }) {
   const id = useId();
@@ -69,7 +89,10 @@ function PackagingLabelField({
         id={id}
         name={custom ? undefined : name}
         value={selection}
-        onChange={setSelection}
+        onChange={(next) => {
+          setSelection(next);
+          onLabelChange?.(next === customLabelOption ? '' : next);
+        }}
         disabled={disabled}
         required
         placeholder={`Select ${label.toLowerCase()}`}
@@ -82,7 +105,14 @@ function PackagingLabelField({
           { value: customLabelOption, label: 'Custom…' },
         ]}
       />
-      {custom && <Input label={`Custom ${label.toLowerCase()}`} name={name} required />}
+      {custom && (
+        <Input
+          label={`Custom ${label.toLowerCase()}`}
+          name={name}
+          required
+          onChange={(e) => onLabelChange?.(e.target.value.trim())}
+        />
+      )}
     </div>
   );
 }
@@ -90,10 +120,12 @@ function PackagingLabelField({
 export function MedicineForm({
   existing,
   scanned,
+  includeOpeningStock = false,
   onSave,
   onCancel,
 }: {
   existing?: Medicine | null;
+  includeOpeningStock?: boolean;
   scanned?: { description: string; hsn: string; gst: string };
   onSave: (medicine: Medicine) => void;
   onCancel: () => void;
@@ -103,15 +135,55 @@ export function MedicineForm({
     Boolean(existing && s.snapshot.batches.some((batch) => batch.medicineId === existing.id)),
   );
   const upsert = usePharmacyStore((s) => s.upsertMedicine);
+  const importItems = usePharmacyStore((s) => s.importStockItems);
+  const hasRacks = usePharmacyStore((s) => s.snapshot.racks.length > 0);
+  const canAdjust = usePharmacyStore((s) => {
+    const staff = s.snapshot.staff.find((member) => member.id === s.activeStaffId);
+    return staff?.role === 'owner' || staff?.permissions.inventoryAdjust;
+  });
+  const [pack, setPack] = useState('Strip');
+  const [unit, setUnit] = useState('tablet');
+  const [addStock, setAddStock] = useState(true);
+  const newItem = includeOpeningStock && !existing;
+  const withStock = newItem && canAdjust && hasRacks && addStock;
 
   return (
     <SetupForm
-      label="Save Medicine"
+      label={newItem ? 'Save item' : 'Save Medicine'}
+      side={
+        newItem && (
+          <section className="min-w-0 space-y-4 border-t border-slate-200 pt-4 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-5">
+            <h4 className="text-sm font-bold">Pricing &amp; opening stock</h4>
+            {!canAdjust ? (
+              <p className="text-sm text-slate-600">Stock adjustments require inventory permission.</p>
+            ) : !hasRacks ? (
+              <p className="text-sm text-slate-600">
+                Create a rack in Manage Racks to add pricing and stock. You can save the medicine without
+                stock now.
+              </p>
+            ) : (
+              <>
+                <label className="flex items-center gap-2 text-sm">
+                  <input type="checkbox" checked={addStock} onChange={(e) => setAddStock(e.target.checked)} />
+                  Add opening stock now
+                </label>
+                <fieldset hidden={!addStock} disabled={!addStock} className="min-w-0 space-y-4">
+                  <OpeningStockFields pack={pack || 'pack'} unit={unit || 'unit'} />
+                </fieldset>
+                {!addStock && (
+                  <p className="text-sm text-slate-600">Add batch prices later when you receive stock.</p>
+                )}
+              </>
+            )}
+          </section>
+        )
+      }
       onCancel={onCancel}
-      onSubmit={(values) => {
+      onSubmit={async (values) => {
         const medicine: Medicine = {
           id: existing?.id ?? crypto.randomUUID(),
           storeId,
+          packOnly: !values.has('allowLoose'),
           brandName: field(values, 'name'),
           genericSalt: field(values, 'generic'),
           manufacturer: field(values, 'manufacturer'),
@@ -150,9 +222,16 @@ export function MedicineForm({
           toast.error('Enter valid positive whole numbers for units per pack and packs per box.');
           return;
         }
-        upsert(medicine);
-        remember('packOnly.' + medicine.storeId + '.' + medicine.id, values.has('allowLoose') ? 'no' : 'yes');
-        onSave(medicine);
+        if (withStock) {
+          // The import API commits the medicine and its first batch together.
+          const { id: _id, storeId: _store, ...details } = medicine;
+          const [saved] = await importItems([
+            { row: 1, medicine: details, opening: readOpeningStock(values) },
+          ]);
+          onSave({ ...medicine, id: saved.medicineId });
+          return;
+        }
+        onSave(await upsert(medicine));
       }}
     >
       <Input
@@ -182,6 +261,7 @@ export function MedicineForm({
         label="Pack label"
         name="pack"
         options={packLabels}
+        onLabelChange={setPack}
         initialValue={existing?.packUnitLabel ?? 'Strip'}
         disabled={hasBatches}
       />
@@ -189,6 +269,7 @@ export function MedicineForm({
         label="Stock unit"
         name="unit"
         options={stockUnits}
+        onLabelChange={setUnit}
         initialValue={existing?.baseUnitLabel ?? 'tablet'}
         disabled={hasBatches}
       />
@@ -226,7 +307,7 @@ export function MedicineForm({
       />
       <label className="text-sm">
         <input type="checkbox" name="allowLoose" defaultChecked={!existing || loose(existing)} /> Allow loose
-        sales <small className="block text-slate-500">For multi-unit packs on this browser</small>
+        sales <small className="block text-slate-500">For multi-unit packs across this store</small>
       </label>
       <Input
         label="Low stock level"
@@ -263,7 +344,7 @@ export function CreateRackForm({ onSave, onCancel }: { onSave: (rack: Rack) => v
     <SetupForm
       label="Save Rack"
       onCancel={onCancel}
-      onSubmit={(values) => {
+      onSubmit={async (values) => {
         const code = field(values, 'code').toUpperCase();
         const name = field(values, 'name');
         if (!name || !/^[A-Z0-9]{1,8}$/.test(code) || racks.some((rack) => rack.code === code)) {
@@ -277,7 +358,7 @@ export function CreateRackForm({ onSave, onCancel }: { onSave: (rack: Rack) => v
           sectionsPerShelf: Number(field(values, 'sections')),
           description: field(values, 'description'),
         };
-        upsert(rack);
+        await upsert(rack);
         onSave(rack);
       }}
     >
@@ -313,7 +394,7 @@ export function CreateSupplierForm({
     <SetupForm
       label="Save Supplier"
       onCancel={onCancel}
-      onSubmit={(values) => {
+      onSubmit={async (values) => {
         const supplier: Supplier = {
           id: crypto.randomUUID(),
           storeId,
@@ -329,8 +410,7 @@ export function CreateSupplierForm({
           toast.error('Enter the supplier name, address and drug licence number.');
           return;
         }
-        addSupplier(supplier);
-        onSave(supplier);
+        onSave(await addSupplier(supplier));
       }}
     >
       <Input label="Supplier name" name="name" defaultValue={name} required autoFocus />

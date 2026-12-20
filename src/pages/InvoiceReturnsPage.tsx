@@ -73,9 +73,9 @@ function InvoiceReturn({ type }: { type: 'sales' | 'purchases' }) {
     return { invoice: item, returnedAt };
   }).sort((first, second) => second.returnedAt.localeCompare(first.returnedAt));
 
-  function saveReturn(invoiceId: string, reason: string) {
-    if (isSale) returnSale(invoiceId, reason);
-    else returnPurchase(invoiceId, reason);
+  async function saveReturn(invoiceId: string, reason: string) {
+    if (isSale) await returnSale(invoiceId, reason);
+    else await returnPurchase(invoiceId, reason);
   }
 
   const returnLink = (invoiceId: string) => `${basePath}/returns?${new URLSearchParams({ invoice: invoiceId })}#return-details`;
@@ -157,7 +157,7 @@ function ReturnDetails({ invoice, invoiceLink, stockEffect, movements, medicineI
   stockEffect: string;
   movements: StockMovement[];
   medicineIds: Set<string>;
-  onReturn: (invoiceId: string, reason: string) => void;
+  onReturn: (invoiceId: string, reason: string) => Promise<void>;
 }) {
   const { hash, key: locationKey } = useLocation();
   const detailsHeading = useRef<HTMLHeadingElement>(null);
@@ -170,7 +170,7 @@ function ReturnDetails({ invoice, invoiceLink, stockEffect, movements, medicineI
     if (hash === '#return-details') detailsHeading.current?.focus();
   }, [hash, locationKey]);
 
-  function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!canReturn || !reason.trim()) return;
     setError('');
@@ -179,7 +179,7 @@ function ReturnDetails({ invoice, invoiceLink, stockEffect, movements, medicineI
       return;
     }
     try {
-      onReturn(invoice.id, reason.trim());
+      await onReturn(invoice.id, reason.trim());
       toast.success(`Return recorded for ${invoice.invoiceNumber}.`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'The return could not be saved.');

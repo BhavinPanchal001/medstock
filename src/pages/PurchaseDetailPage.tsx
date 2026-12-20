@@ -1,4 +1,3 @@
-import { pref } from '@/utils/counter';
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, ClipboardPlus, RotateCcw } from 'lucide-react';
@@ -57,7 +56,7 @@ export function PurchaseDetailPage() {
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-xl font-bold text-[#172B36]">{purchase.invoiceNumber}</h2>
               <span className="text-xs text-slate-600">
-                {pref('terms.' + purchase.storeId + '.' + purchase.id)}
+                {purchase.terms==='credit' ? 'Credit'+(purchase.dueDate?' · Due '+formatDate(purchase.dueDate):'') : 'Cash'}
               </span>
               {purchase.isReturned && <StatusBadge label="Returned" tone="danger" compact />}
             </div>

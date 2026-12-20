@@ -48,6 +48,7 @@ export interface StaffMember {
 }
 
 export interface Medicine {
+  packOnly?: boolean;
   id: string;
   storeId: string;
   brandName: string;
@@ -135,6 +136,7 @@ export interface StockMovement {
 }
 
 export interface Supplier {
+  alias?: string;
   id: string;
   storeId: string;
   name: string;
@@ -217,6 +219,8 @@ export interface PurchaseItem {
 }
 
 export interface PurchaseInvoice {
+  terms?: 'cash' | 'credit';
+  dueDate?: string;
   id: string;
   invoiceNumber: string;
   storeId: string;

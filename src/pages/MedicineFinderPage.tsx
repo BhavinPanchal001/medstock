@@ -26,7 +26,7 @@ import {
   StatusBadge,
 } from '@/components/ui/Primitives';
 import { useDebounce } from '@/hooks/useDebounce';
-import { getAllSections, getTotalAvailableUnits } from '@/services/pharmacySelectors';
+import { getAllSections, getTotalAvailableUnits, REVIEW_SECTION } from '@/services/pharmacySelectors';
 import { usePharmacyStore } from '@/store/usePharmacyStore';
 import type { BatchLocation, Medicine } from '@/types/pharmacy';
 import {
@@ -45,7 +45,7 @@ export function MedicineFinderPage() {
   const setFinderFocus = usePharmacyStore((s) => s.setFinderFocus);
   const moveStock = usePharmacyStore((s) => s.moveStock);
 
-  const [queryInput, setQueryInput] = useState(finderQuery || 'Dolo 650');
+  const [queryInput, setQueryInput] = useState(finderQuery);
   const debouncedQuery = useDebounce(queryInput, 140);
   const [selectedSectionCode, setSelectedSectionCode] = useState<string | null>(null);
   const [pickingIds, setPickingIds] = useState<string[]>([]);
@@ -58,7 +58,7 @@ export function MedicineFinderPage() {
   const [destSection, setDestSection] = useState('');
   const [moveQty, setMoveQty] = useState('');
 
-  const now = useMemo(() => new Date(), []);
+  const [now] = useState(() => new Date());
   const batchMap = useMemo(
     () => new Map(snapshot.batches.map((b) => [b.id, b])),
     [snapshot.batches],
@@ -95,12 +95,7 @@ export function MedicineFinderPage() {
     [selectedLocs],
   );
 
-  const totalSellable = selectedLocs.reduce((sum, l) => {
-    const b = batchMap.get(l.batchId);
-    if (!b || b.isQuarantined || isBatchExpired(b, now)) return sum;
-    return sum + l.quantityBaseUnits;
-  }, 0);
-
+  const totalSellable = selectedMed ? getTotalAvailableUnits(snapshot, selectedMed.id, now) : 0;
   const uniqueSections = [...highlightedSections];
 
   const openTransfer = (med: Medicine, loc: BatchLocation) => {
@@ -150,7 +145,7 @@ export function MedicineFinderPage() {
 
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs font-semibold text-[#64748B]">Quick lookup:</span>
-          {['Dolo 650', 'Pan 40', 'Vitamin C', 'Cetirizine 10 mg'].map((sample) => (
+          {Array.from(new Set(snapshot.medicines.map(item=>item.brandName))).slice(0,4).map((sample) => (
             <button
               key={sample}
               type="button"
@@ -247,7 +242,7 @@ export function MedicineFinderPage() {
                   {selectedLocs.map((loc) => {
                     const batch = batchMap.get(loc.batchId);
                     const blocked =
-                      !batch || batch.isQuarantined || isBatchExpired(batch, now);
+                      !batch || loc.sectionCode===REVIEW_SECTION || batch.returnedToSupplier || batch.isQuarantined || isBatchExpired(batch, now);
                     return (
                       <div
                         key={loc.id}
@@ -465,14 +460,14 @@ export function MedicineFinderPage() {
                 Cancel
               </Button>
               <Button
-                onClick={() => {
+                onClick={async () => {
                   const q = Number(moveQty);
                   if (!Number.isSafeInteger(q) || q <= 0 || q > transferTarget.loc.quantityBaseUnits) {
                     toast.error('Enter a valid quantity within available stock.');
                     return;
                   }
                   try {
-                    moveStock({
+                    await moveStock({
                       batchId: transferTarget.loc.batchId,
                       fromSectionCode: transferTarget.loc.sectionCode,
                       toSectionCode: destSection,

@@ -1,7 +1,6 @@
 import type { Medicine, SaleInvoice } from '@/types/pharmacy';
 import { formatPaise, formatDateTime } from '@/utils/formatters';
 import { usePharmacyStore } from '@/store/usePharmacyStore';
-import { toast } from 'sonner';
 
 export function packs(m: Medicine, n: number) {
   const count = (v: number, label: string) => v + ' ' + label + (v === 1 || label.endsWith('s') ? '' : 's');
@@ -16,22 +15,8 @@ export function packs(m: Medicine, n: number) {
     ')'
   );
 }
-export function pref(key: string) {
-  try {
-    return localStorage.getItem('medstock.ui.' + key) ?? '';
-  } catch {
-    return '';
-  }
-}
-export function remember(key: string, value: string) {
-  try {
-    localStorage.setItem('medstock.ui.' + key, value);
-  } catch {
-    toast.warning('Browser preferences unavailable. This setting could not be saved.');
-  }
-}
 export function loose(m: Medicine) {
-  return m.unitsPerPack === 1 || pref('packOnly.' + m.storeId + '.' + m.id) !== 'yes';
+  return m.unitsPerPack === 1 || !m.packOnly;
 }
 export function saleStatus(inv: SaleInvoice) {
   return inv.isReturned ? 'Returned' : inv.paymentMethod === 'credit' ? 'Due at sale' : 'Paid';
@@ -63,7 +48,7 @@ export function printSale(inv: SaleInvoice) {
         formatPaise(i.lineTotalPaise, true),
     );
   }
-  line('GST included ' + formatPaise(inv.gstPaise, true));
+  if (usePharmacyStore.getState().snapshot.settings.printGstBreakup) line('GST included ' + formatPaise(inv.gstPaise, true));
   if (inv.discountPaise) line('Bill discount ' + formatPaise(inv.discountPaise, true));
   line(
     saleStatus(inv) + ' · ' + inv.paymentMethod.toUpperCase() + ' · ' + formatPaise(inv.totalPaise, true),

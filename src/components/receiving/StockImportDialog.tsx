@@ -57,7 +57,21 @@ export function StockImportDialog({ onClose }: { onClose: () => void }) {
     <ModalDialog open onClose={() => { if (!saving) onClose(); }} title="Import Excel" maxWidth="max-w-4xl">
       <div className="space-y-4 text-sm">
         <div className="space-y-2">
-          <p className="text-slate-700">Add one new medicine per row on the Items sheet. Leave the batch and stock fields blank for a catalogue item with zero stock.</p>
+          <h3 className="font-semibold">Before you import</h3>
+          <p>Sign in as the owner or with Adjust Stock permission. Enter categories and manufacturers directly in Excel. A blank category becomes Other.</p>
+          <p>Adding opening stock? Copy an existing code from Available shelf sections below. Catalogue-only items need no shelf.</p>
+          <details className="rounded-lg border border-slate-200 p-3">
+            <summary className="cursor-pointer font-semibold text-teal-700">Step-by-step setup and Excel rules</summary>
+            <ol className="mt-2 list-decimal space-y-2 pl-5">
+              <li>For staff access, the owner opens Staff &amp; Permissions and finds the staff member. If Adjust Stock has no check mark, select it once. The staff member must sign in again after a permission change.</li>
+              <li>If the section is missing, close this window. Go to Manage Racks → Create rack. Enter a unique rack code (1–8 letters or digits), rack name, shelves and sections per shelf. Select Save Rack, then return to Stock → Import Excel and check the section code.</li>
+              <li>Download the starter workbook. Keep the Items sheet and row 1 headers. Start in row 2 with one new medicine per row. Use values only, up to 1,000 rows and 5 MB per .xlsx file.</li>
+              <li>Fill Medicine name, Manufacturer, Form, Stock unit, Pack label and Prescription category (OTC, H or H1). Check Stock first. The same name, manufacturer, strength and form cannot repeat. Use a unique barcode if provided. Format barcode, HSN and batch number as text to keep leading zeros.</li>
+              <li>Check Units per pack and Packs per box before adding stock. Both default to 1 and cannot change after receipt. Allow loose sales defaults to Yes. Choose No for whole packs only. Enter GST as a number (5 for 5%). GST and Low stock level default to 0.</li>
+              <li>For zero stock leave columns P–W blank. Otherwise enter batch number, expiry (YYYY-MM or YYYY-MM-DD), shelf section, opening quantity in whole stock units, MRP and selling price in rupees per pack. Two strips of 10 tablets mean 20 tablets. Selling price cannot exceed MRP. Cost per pack and manufacturing date (YYYY-MM-DD) are optional.</li>
+              <li>Choose the workbook, expand each medicine and stock entry to check the values, then fix any errors in Excel and choose the file again. If a save is uncertain, retry with the identical file. After success, verify the balances in Stock. For an existing item, open it in Stock and select Add opening stock for another batch.</li>
+            </ol>
+          </details>
           <a href={import.meta.env.BASE_URL + 'medstock-item-import.xlsx'} download
             className="inline-block font-semibold text-teal-700 hover:underline">Download starter workbook</a>
           <details className="text-slate-600">
@@ -99,7 +113,7 @@ export function StockImportDialog({ onClose }: { onClose: () => void }) {
                             <summary className="cursor-pointer font-semibold">{[name, medicine.strength].filter(Boolean).join(' · ') || 'Unnamed item'}</summary>
                             <dl className="mt-1 grid gap-x-2 text-xs text-slate-600">
                               {Object.entries(medicine).filter(([key, value]) => key !== 'brandName' && key !== 'strength' && value !== '').map(([key, value]) => (
-                                <div key={key}><dt className="inline font-medium">{stockImportColumns[key as keyof typeof medicine]} </dt><dd className="inline">{value}</dd></div>
+                                <div key={key}><dt className="inline font-medium">{stockImportColumns[key as keyof typeof medicine]} </dt><dd className="inline">{key === 'packOnly' ? (value ? 'No' : 'Yes') : value}</dd></div>
                               ))}
                             </dl>
                           </details>

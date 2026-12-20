@@ -4,7 +4,6 @@ import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, FileSpreadsheet, Plus, Search } from 'lucide-react';
 import { Button, Card, EmptyState, ModalDialog, SelectDropdown, StatusBadge } from '@/components/ui/Primitives';
 import { MedicineForm } from '@/components/receiving/SetupForms';
-import { OpeningStockForm } from '@/components/receiving/OpeningStockForm';
 import { StockImportDialog } from '@/components/receiving/StockImportDialog';
 import { getEligibleBatchOptions, getTotalPhysicalUnits } from '@/services/pharmacySelectors';
 import { usePharmacyStore } from '@/store/usePharmacyStore';
@@ -25,7 +24,6 @@ export function InventoryPage() {
   const navigate = useNavigate();
   const [addingItem, setAddingItem] = useState(false);
   const [importingItems, setImportingItems] = useState(false);
-  const [newMedicine, setNewMedicine] = useState<Medicine | null>(null);
   const [now] = useState(() => new Date());
   const query = params.get('q') ?? '';
   const filter = params.get('status') ?? 'all';
@@ -81,7 +79,7 @@ export function InventoryPage() {
   }
 
   function openNewMedicine(medicine: Medicine) {
-    setNewMedicine(null);
+    setAddingItem(false);
     navigate(medicineStockLink(medicine.id), {
       state: { stockList: `/inventory${params.size ? `?${params}` : ''}` },
     });
@@ -185,34 +183,12 @@ export function InventoryPage() {
         open={addingItem}
         onClose={() => setAddingItem(false)}
         title="Add item"
-        maxWidth="max-w-xl"
+        maxWidth="max-w-5xl"
+        fullScreenMobile
       >
-        <MedicineForm
-          onCancel={() => setAddingItem(false)}
-          onSave={(medicine) => {
-            setAddingItem(false);
-            setNewMedicine(medicine);
-          }}
-        />
+        <MedicineForm includeOpeningStock onCancel={() => setAddingItem(false)} onSave={openNewMedicine} />
       </ModalDialog>
       {importingItems && <StockImportDialog onClose={() => setImportingItems(false)} />}
-      <ModalDialog
-        open={Boolean(newMedicine)}
-        onClose={() => {
-          if (newMedicine) openNewMedicine(newMedicine);
-        }}
-        title="Opening stock"
-        maxWidth="max-w-xl"
-      >
-        {newMedicine && (
-          <OpeningStockForm
-            medicine={newMedicine}
-            cancelLabel="Skip for now"
-            onSave={() => openNewMedicine(newMedicine)}
-            onCancel={() => openNewMedicine(newMedicine)}
-          />
-        )}
-      </ModalDialog>
     </div>
   );
 }

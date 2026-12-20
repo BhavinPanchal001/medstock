@@ -72,7 +72,8 @@ export function getEligibleBatchOptions(
   }
   // FEFO: earliest expiry first
   options.sort(
-    (a, b) => new Date(a.batch.expiryDate).getTime() - new Date(b.batch.expiryDate).getTime(),
+    (a, b) => a.batch.expiryDate.localeCompare(b.batch.expiryDate) ||
+      a.batch.id.localeCompare(b.batch.id) || a.location.sectionCode.localeCompare(b.location.sectionCode),
   );
   return options;
 }

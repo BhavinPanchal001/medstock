@@ -11,7 +11,10 @@ export interface CartLine {
   discountPercentInput?: string;
 }
 
-interface HeldCart {
+export interface HeldCart {
+  id: string;
+  discountRupees: string;
+  paymentMethod: PaymentMethod;
   label: string;
   customer: Customer;
   lines: CartLine[];

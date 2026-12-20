@@ -1,3 +1,4 @@
+import { showError } from '@/services/api';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Ban, CalendarX2, RotateCcw, ShieldCheck } from 'lucide-react';
@@ -27,9 +28,7 @@ export function ExpiryPage() {
   const bucketFilter = usePharmacyStore((s) => s.expiryFilterBucket);
   const setBucketFilter = usePharmacyStore((s) => s.setExpiryFilterBucket);
   const quarantineBatch = usePharmacyStore((s) => s.quarantineBatch);
-  const returnExpiredBatchToSupplier = usePharmacyStore(
-    (s) => s.returnExpiredBatchToSupplier,
-  );
+  const returnExpiredBatchToSupplier = usePharmacyStore((s) => s.returnExpiredBatchToSupplier);
 
   const [supplierFilter, setSupplierFilter] = useState('all');
   const [returnTarget, setReturnTarget] = useState<{
@@ -39,15 +38,9 @@ export function ExpiryPage() {
   } | null>(null);
   const [returnReason, setReturnReason] = useState('Expired / Near-Expiry Return');
 
-  const now = useMemo(() => new Date(), []);
-  const medMap = useMemo(
-    () => new Map(snapshot.medicines.map((m) => [m.id, m])),
-    [snapshot.medicines],
-  );
-  const supMap = useMemo(
-    () => new Map(snapshot.suppliers.map((s) => [s.id, s])),
-    [snapshot.suppliers],
-  );
+  const [now] = useState(() => new Date());
+  const medMap = useMemo(() => new Map(snapshot.medicines.map((m) => [m.id, m])), [snapshot.medicines]);
+  const supMap = useMemo(() => new Map(snapshot.suppliers.map((s) => [s.id, s])), [snapshot.suppliers]);
 
   const filteredBatches = useMemo(() => {
     return snapshot.batches
@@ -84,18 +77,16 @@ export function ExpiryPage() {
 
   return (
     <div className="space-y-4">
-      <Link className="text-sm font-semibold text-teal-700 hover:underline" to="/inventory">Back to stock</Link>
+      <Link className="text-sm font-semibold text-teal-700 hover:underline" to="/inventory">
+        Back to stock
+      </Link>
       <Card className="p-4 flex flex-wrap items-center justify-between gap-4">
         <div>
-          <div className="text-xs font-semibold text-[#64748B]">
-            Purchase Value at Risk (Filtered)
-          </div>
+          <div className="text-xs font-semibold text-[#64748B]">Purchase Value at Risk (Filtered)</div>
           <div className="text-2xl font-bold text-[#DC2626]">{formatPaise(valueAtRiskPaise)}</div>
         </div>
         <label className="block w-full sm:w-72">
-          <span className="block text-xs font-semibold text-[#64748B] mb-1">
-            Filter by Supplier
-          </span>
+          <span className="block text-xs font-semibold text-[#64748B] mb-1">Filter by Supplier</span>
           <SelectDropdown
             aria-label="Filter by Supplier"
             value={supplierFilter}
@@ -146,14 +137,10 @@ export function ExpiryPage() {
           {filteredBatches.map((b) => {
             const med = medMap.get(b.medicineId);
             const sup = supMap.get(b.supplierId);
-            const locs = snapshot.locations.filter(
-              (l) => l.batchId === b.id && l.quantityBaseUnits > 0,
-            );
+            const locs = snapshot.locations.filter((l) => l.batchId === b.id && l.quantityBaseUnits > 0);
             const qty = locs.reduce((s, l) => s + l.quantityBaseUnits, 0);
             const exp = isBatchExpired(b, now);
-            const risk = med
-              ? Math.round((b.purchaseRatePaisePerPack / med.unitsPerPack) * qty)
-              : 0;
+            const risk = med ? Math.round((b.purchaseRatePaisePerPack / med.unitsPerPack) * qty) : 0;
 
             return (
               <Card key={b.id} className="p-4 space-y-2.5">
@@ -168,8 +155,8 @@ export function ExpiryPage() {
                   />
                 </div>
                 <div className="text-xs sm:text-sm text-[#172B36]">
-                  Batch <strong>{b.batchNumber}</strong> • Exp {formatDate(b.expiryDate)} •
-                  Locations: {locs.map((l) => `${l.sectionCode} (${l.quantityBaseUnits})`).join(', ')}
+                  Batch <strong>{b.batchNumber}</strong> • Exp {formatDate(b.expiryDate)} • Locations:{' '}
+                  {locs.map((l) => `${l.sectionCode} (${l.quantityBaseUnits})`).join(', ')}
                 </div>
                 <div className="text-xs text-[#64748B]">
                   Supplier: {sup?.name ?? (b.supplierId || 'Unrecorded')} • Value at Risk:{' '}
@@ -180,12 +167,16 @@ export function ExpiryPage() {
                     <Button
                       variant="outline"
                       size="sm"
-                      onClick={() => {
-                        quarantineBatch(
-                          b.id,
-                          exp ? 'Expired stock quarantined' : 'Near-expiry quarantine',
-                        );
-                        toast.success(`Batch ${b.batchNumber} quarantined & blocked from POS.`);
+                      onClick={async () => {
+                        try {
+                          await quarantineBatch(
+                            b.id,
+                            exp ? 'Expired stock quarantined' : 'Near-expiry quarantine',
+                          );
+                          toast.success(`Batch ${b.batchNumber} quarantined & blocked from POS.`);
+                        } catch (error) {
+                          showError(error);
+                        }
                       }}
                     >
                       <Ban className="w-3.5 h-3.5" /> Quarantine
@@ -197,19 +188,21 @@ export function ExpiryPage() {
                       tone="danger"
                     />
                   )}
-                  {b.supplierId && <Button
-                    size="sm"
-                    onClick={() => {
-                      setReturnReason('Expired / Near-Expiry Return');
-                      setReturnTarget({
-                        batch: b,
-                        medName: med?.brandName ?? b.medicineId,
-                        supplierName: sup?.name ?? 'Supplier',
-                      });
-                    }}
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" /> Return to Supplier
-                  </Button>}
+                  {b.supplierId && (
+                    <Button
+                      size="sm"
+                      onClick={() => {
+                        setReturnReason('Expired / Near-Expiry Return');
+                        setReturnTarget({
+                          batch: b,
+                          medName: med?.brandName ?? b.medicineId,
+                          supplierName: sup?.name ?? 'Supplier',
+                        });
+                      }}
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" /> Return to Supplier
+                    </Button>
+                  )}
                 </div>
               </Card>
             );
@@ -220,7 +213,7 @@ export function ExpiryPage() {
       <ModalDialog
         open={Boolean(returnTarget)}
         onClose={() => setReturnTarget(null)}
-        title="Return Batch to Supplier (Demo)"
+        title="Return Batch to Supplier"
         maxWidth="max-w-md"
       >
         {returnTarget && (
@@ -235,20 +228,21 @@ export function ExpiryPage() {
               onChange={(e) => setReturnReason(e.target.value)}
             />
             <p className="text-xs text-[#D97706]">
-              Demo action clears batch stock locally; no external distributor API transmission is
-              performed.
+              This removes remaining stock from the store. Contact the distributor separately.
             </p>
             <div className="flex justify-end gap-2 pt-2">
               <Button variant="outline" onClick={() => setReturnTarget(null)}>
                 Cancel
               </Button>
               <Button
-                onClick={() => {
-                  returnExpiredBatchToSupplier(returnTarget.batch.id, returnReason);
-                  setReturnTarget(null);
-                  toast.success(
-                    `Mock supplier return recorded for ${returnTarget.batch.batchNumber}.`,
-                  );
+                onClick={async () => {
+                  try {
+                    await returnExpiredBatchToSupplier(returnTarget.batch.id, returnReason);
+                    setReturnTarget(null);
+                    toast.success(`Supplier return recorded for ${returnTarget.batch.batchNumber}.`);
+                  } catch (error) {
+                    showError(error);
+                  }
                 }}
               >
                 Confirm Return

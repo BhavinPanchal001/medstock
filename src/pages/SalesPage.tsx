@@ -4,7 +4,7 @@ import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import { Printer, ReceiptText, RotateCcw, Search } from 'lucide-react';
 import { Card, EmptyState, SelectDropdown } from '@/components/ui/Primitives';
 import { usePharmacyStore } from '@/store/usePharmacyStore';
-import { formatDateTime, formatPaise } from '@/utils/formatters';
+import { businessDay, formatDateTime, formatPaise } from '@/utils/formatters';
 
 export function SalesPage() {
   const snapshot = usePharmacyStore((s) => s.snapshot);
@@ -17,12 +17,7 @@ export function SalesPage() {
   const [method, setMethod] = useState('');
   const phones = useMemo(() => new Map(snapshot.customers.map((c) => [c.id, c.phone])), [snapshot.customers]);
   const filtered = snapshot.sales.filter((inv) => {
-    const d = new Date(inv.createdAt);
-    const date = [
-      d.getFullYear(),
-      String(d.getMonth() + 1).padStart(2, '0'),
-      String(d.getDate()).padStart(2, '0'),
-    ].join('-');
+    const date=businessDay(new Date(inv.createdAt));
     return (
       (!from || date >= from) &&
       (!to || date <= to) &&

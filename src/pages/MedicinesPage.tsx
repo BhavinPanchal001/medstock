@@ -34,7 +34,7 @@ export function MedicinesPage() {
   const [editingMed, setEditingMed] = useState<Medicine | null>(null);
   const [detailMed, setDetailMed] = useState<MedicineRow | null>(null);
 
-  const now = useMemo(() => new Date(), []);
+  const [now] = useState(() => new Date());
   const categories = useMemo(
     () => ['All', ...new Set(snapshot.medicines.map((m) => m.category))],
     [snapshot.medicines],

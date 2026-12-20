@@ -8,12 +8,13 @@ import { useThemeStore } from '@/store/useThemeStore';
 
 export default function App() {
   const isLoggedIn = usePharmacyStore((s) => s.isLoggedIn);
+  const loading=usePharmacyStore(s=>s.loading);
   const theme = useThemeStore((s) => s.theme);
 
   return (
     <BrowserRouter basename={import.meta.env.BASE_URL}>
       <Toaster theme={theme} position="top-right" richColors closeButton />
-      {!isLoggedIn ? (
+      {loading ? <div className="p-8 text-center" role="status">Loading store…</div> : !isLoggedIn ? (
         <LoginSetupPage />
       ) : (
         <AppLayout>

@@ -1,11 +1,24 @@
+import { showError } from '@/services/api';
 import { packs, loose } from '@/utils/counter';
 import { useState } from 'react';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, ArrowLeftRight, MapPin, Package } from 'lucide-react';
 import { toast } from 'sonner';
-import { Button, Card, EmptyState, Input, ModalDialog, SelectDropdown, StatusBadge } from '@/components/ui/Primitives';
+import {
+  Button,
+  Card,
+  EmptyState,
+  Input,
+  ModalDialog,
+  SelectDropdown,
+  StatusBadge,
+} from '@/components/ui/Primitives';
 import { OpeningStockForm } from '@/components/receiving/OpeningStockForm';
-import { getEligibleBatchOptions, getTotalPhysicalUnits, REVIEW_SECTION } from '@/services/pharmacySelectors';
+import {
+  getEligibleBatchOptions,
+  getTotalPhysicalUnits,
+  REVIEW_SECTION,
+} from '@/services/pharmacySelectors';
 import { usePharmacyStore } from '@/store/usePharmacyStore';
 import type { BatchLocation, StockMovementType } from '@/types/pharmacy';
 import {
@@ -55,7 +68,11 @@ export function MedicineStockPage() {
         <Link className={stockLinkClass} to="/inventory">
           Back to stock
         </Link>
-        <EmptyState icon={Package} title="Medicine not found" description="Choose a medicine from Stock." />
+        <EmptyState
+          icon={Package}
+          title="Medicine not found"
+          description="Choose a medicine from Stock."
+        />
       </div>
     );
   }
@@ -80,7 +97,9 @@ export function MedicineStockPage() {
       if (item.invoiceId) return item.invoiceId === invoiceFilter;
       if (item.referenceId !== invoice?.invoiceNumber) return false;
       const matchingType = invoiceSale ? ['sale', 'saleReturn'] : ['purchase', 'purchaseReturn'];
-      return matchingType.includes(item.type) && invoice.items.some((line) => line.batchId === item.batchId);
+      return (
+        matchingType.includes(item.type) && invoice.items.some((line) => line.batchId === item.batchId)
+      );
     })
     .sort((first, second) => second.createdAt.localeCompare(first.createdAt));
 
@@ -119,18 +138,24 @@ export function MedicineStockPage() {
     );
   }
 
-  function saveAdjustment() {
+  async function saveAdjustment() {
     const count = Number(quantity);
     if (!adjustment || !quantity.trim() || !Number.isSafeInteger(count) || count < 0 || !reason.trim()) {
       toast.error('Enter a whole quantity of 0 or greater and a reason.');
       return;
     }
-    adjustStock({
-      batchId: adjustment.batchId,
-      sectionCode: adjustment.sectionCode,
-      newQuantityBaseUnits: count,
-      reason: reason.trim(),
-    });
+    try {
+      await adjustStock({
+        expectedQuantityBaseUnits: adjustment.quantityBaseUnits,
+        batchId: adjustment.batchId,
+        sectionCode: adjustment.sectionCode,
+        newQuantityBaseUnits: count,
+        reason: reason.trim(),
+      });
+    } catch (error) {
+      showError(error);
+      return;
+    }
     setAdjustment(null);
     toast.success('Stock count updated.');
   }
@@ -153,7 +178,6 @@ export function MedicineStockPage() {
               .join(' · ')}
           </p>
           <p className="mt-1 text-xs text-slate-500">
-            {medicine.unitsPerPack} {medicine.baseUnitLabel}(s) per {medicine.packUnitLabel}
             {medicine.unitsPerPack} {medicine.baseUnitLabel} per {medicine.packUnitLabel} ·{' '}
             {loose(medicine) ? 'Individual units allowed' : 'Whole packs only'}{' '}
             {medicine.barcode && ` · Barcode ${medicine.barcode}`}
@@ -245,7 +269,9 @@ export function MedicineStockPage() {
                   <td>{formatDate('invoiceDate' in inv ? inv.invoiceDate : inv.createdAt)}</td>
                   <td>{'supplierName' in inv ? inv.supplierName : inv.customerName}</td>
                   <td>{i.batchNumber}</td>
-                  <td>{packs(medicine, 'totalBaseUnits' in i ? i.totalBaseUnits : i.baseUnitsDeducted)}</td>
+                  <td>
+                    {packs(medicine, 'totalBaseUnits' in i ? i.totalBaseUnits : i.baseUnitsDeducted)}
+                  </td>
                   <td>{formatPaise(i.lineTotalPaise, true)}</td>
                 </tr>
               ))}
@@ -336,8 +362,8 @@ export function MedicineStockPage() {
                       {batch.manufactureDate && ` · Manufactured ${formatDate(batch.manufactureDate)}`}
                     </p>
                     <p className="mt-1 text-xs text-slate-600">
-                      Per {medicine.packUnitLabel}: cost {formatPaise(batch.purchaseRatePaisePerPack)} · MRP{' '}
-                      {formatPaise(batch.mrpPaisePerPack)} · selling price{' '}
+                      Per {medicine.packUnitLabel}: cost {formatPaise(batch.purchaseRatePaisePerPack)} ·
+                      MRP {formatPaise(batch.mrpPaisePerPack)} · selling price{' '}
                       {formatPaise(batch.saleRatePaisePerPack)}
                     </p>
                   </div>
@@ -399,10 +425,11 @@ export function MedicineStockPage() {
                         </Button>
                         {location.quantityBaseUnits > 0 && (
                           <Link
-                            className={stockLinkClass}
+                            className="inline-flex items-center gap-1 rounded-md border border-teal-700 px-3 py-2 text-sm font-semibold text-teal-700 hover:bg-teal-50"
                             to={`/racks?section=${encodeURIComponent(location.sectionCode)}`}
                           >
-                            Shelf / move
+                            <ArrowLeftRight className="size-4" />
+                            Move to shelf
                           </Link>
                         )}
                         {sellableLocations.has(location.id) &&
@@ -545,7 +572,10 @@ export function MedicineStockPage() {
                       Batch {batchById.get(movement.batchId)?.batchNumber ?? movement.batchId}
                     </Link>
                     {purchase && (
-                      <Link className={stockLinkClass} to={`/purchases/${encodeURIComponent(purchase.id)}`}>
+                      <Link
+                        className={stockLinkClass}
+                        to={`/purchases/${encodeURIComponent(purchase.id)}`}
+                      >
                         Purchase {purchase.invoiceNumber}
                       </Link>
                     )}

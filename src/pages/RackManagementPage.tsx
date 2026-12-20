@@ -1,3 +1,4 @@
+import { showError } from '@/services/api';
 import { useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, ArrowRightLeft, MapPin, Plus } from 'lucide-react';
@@ -46,21 +47,13 @@ export function RackManagementPage() {
   const [moveQty, setMoveQty] = useState('');
 
   const [now] = useState(() => new Date());
-  const medMap = useMemo(
-    () => new Map(snapshot.medicines.map((m) => [m.id, m])),
-    [snapshot.medicines],
-  );
-  const batchMap = useMemo(
-    () => new Map(snapshot.batches.map((b) => [b.id, b])),
-    [snapshot.batches],
-  );
+  const medMap = useMemo(() => new Map(snapshot.medicines.map((m) => [m.id, m])), [snapshot.medicines]);
+  const batchMap = useMemo(() => new Map(snapshot.batches.map((b) => [b.id, b])), [snapshot.batches]);
   const allSections = useMemo(() => getAllSections(snapshot.racks), [snapshot.racks]);
 
   const sectionItems = useMemo(
     () =>
-      snapshot.locations.filter(
-        (l) => l.sectionCode === selectedRackSection && l.quantityBaseUnits > 0,
-      ),
+      snapshot.locations.filter((l) => l.sectionCode === selectedRackSection && l.quantityBaseUnits > 0),
     [snapshot.locations, selectedRackSection],
   );
 
@@ -73,17 +66,22 @@ export function RackManagementPage() {
         title="Rack & Shelf Layout"
         subtitle="Click any section cell to inspect stock or move units between racks"
         action={
-          <div className="flex flex-wrap gap-2"><Button variant="outline"
-            onClick={() => {
-              setRackCode('');
-              setRackName('');
-              setRackDesc('');
-              setRackModalOpen(true);
-            }}
-          >
-            Edit rack details
-          </Button>
-          <Button onClick={() => setCreateRackOpen(true)}><Plus className="size-4" /> Create rack</Button></div>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="outline"
+              onClick={() => {
+                setRackCode('');
+                setRackName('');
+                setRackDesc('');
+                setRackModalOpen(true);
+              }}
+            >
+              Edit rack details
+            </Button>
+            <Button onClick={() => setCreateRackOpen(true)}>
+              <Plus className="size-4" /> Create rack
+            </Button>
+          </div>
         }
       />
 
@@ -110,7 +108,12 @@ export function RackManagementPage() {
             {sectionItems.map((loc) => {
               const med = medMap.get(loc.medicineId);
               const batch = batchMap.get(loc.batchId);
-              const blocked = loc.sectionCode === REVIEW_SECTION || !batch || batch.isQuarantined || batch.returnedToSupplier || isBatchExpired(batch, now);
+              const blocked =
+                loc.sectionCode === REVIEW_SECTION ||
+                !batch ||
+                batch.isQuarantined ||
+                batch.returnedToSupplier ||
+                isBatchExpired(batch, now);
               return (
                 <div
                   key={loc.id}
@@ -153,10 +156,13 @@ export function RackManagementPage() {
       </Card>
 
       <ModalDialog open={createRackOpen} onClose={() => setCreateRackOpen(false)} title="Create rack">
-        <CreateRackForm onCancel={() => setCreateRackOpen(false)} onSave={(rack) => {
-          setSelectedRackSection(`${rack.code}-01-01`);
-          setCreateRackOpen(false);
-        }} />
+        <CreateRackForm
+          onCancel={() => setCreateRackOpen(false)}
+          onSave={(rack) => {
+            setSelectedRackSection(`${rack.code}-01-01`);
+            setCreateRackOpen(false);
+          }}
+        />
       </ModalDialog>
 
       {/* Edit rack details */}
@@ -168,9 +174,7 @@ export function RackManagementPage() {
       >
         <div className="space-y-3">
           <label className="block space-y-1.5">
-            <span className="text-xs font-semibold text-[#64748B]">
-              Rack
-            </span>
+            <span className="text-xs font-semibold text-[#64748B]">Rack</span>
             <SelectDropdown
               aria-label="Rack"
               value={rackCode}
@@ -209,19 +213,23 @@ export function RackManagementPage() {
               Cancel
             </Button>
             <Button
-              onClick={() => {
-                const existing = snapshot.racks.find((r) => r.code === rackCode);
-                if (!existing || !rackName.trim()) {
-                  toast.error('Select a rack and enter its name.');
-                  return;
+              onClick={async () => {
+                try {
+                  const existing = snapshot.racks.find((r) => r.code === rackCode);
+                  if (!existing || !rackName.trim()) {
+                    toast.error('Select a rack and enter its name.');
+                    return;
+                  }
+                  await upsertRack({
+                    ...existing,
+                    name: rackName.trim(),
+                    description: rackDesc.trim(),
+                  });
+                  setRackModalOpen(false);
+                  toast.success(`Rack ${rackCode.trim().toUpperCase()} saved.`);
+                } catch (error) {
+                  showError(error);
                 }
-                upsertRack({
-                  ...existing,
-                  name: rackName.trim(),
-                  description: rackDesc.trim(),
-                });
-                setRackModalOpen(false);
-                toast.success(`Rack ${rackCode.trim().toUpperCase()} saved.`);
               }}
             >
               Save Rack
@@ -271,14 +279,14 @@ export function RackManagementPage() {
                 Cancel
               </Button>
               <Button
-                onClick={() => {
+                onClick={async () => {
                   const q = Number(moveQty);
                   if (!Number.isSafeInteger(q) || q <= 0 || q > moveTarget.loc.quantityBaseUnits) {
                     toast.error('Invalid move quantity.');
                     return;
                   }
                   try {
-                    moveStock({
+                    await moveStock({
                       batchId: moveTarget.loc.batchId,
                       fromSectionCode: moveTarget.loc.sectionCode,
                       toSectionCode: destSection,

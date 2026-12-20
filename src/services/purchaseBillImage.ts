@@ -2,6 +2,8 @@ import { parsePurchaseBillText, scorePurchaseBill } from './purchaseBillText';
 import { flattenBillLighting, readPurchaseTable, type PurchaseTableLayout } from './purchaseBillTable';
 import { locateParitaTable, readParitaBatches } from './purchaseBillParita';
 
+const localOcr = new URL(import.meta.env.BASE_URL+'ocr/',window.location.origin).href;
+const ocrPaths={workerPath:localOcr+'worker.min.js',corePath:localOcr,langPath:localOcr};
 export type ImagePoint = { x: number; y: number };
 
 export async function readBillImage(source: File, rotation: number, maxDimension = 3600) {
@@ -100,7 +102,7 @@ function rotateForScan(source: HTMLCanvasElement, angle: number, maxDimension: n
 
 export async function recognizeBill(canvas: HTMLCanvasElement, autoOrient: boolean, readOriginal?: () => Promise<HTMLCanvasElement>) {
   const { createWorker, PSM } = await import('tesseract.js');
-  const worker = await createWorker('eng');
+  const worker = await createWorker('eng',1,ocrPaths);
   try {
     let rotation = 0;
     const passes = new Map<number, string>();
@@ -168,9 +170,9 @@ export async function recognizeBill(canvas: HTMLCanvasElement, autoOrient: boole
 export async function recognizeBillTable(canvas: HTMLCanvasElement, corners: ImagePoint[], layout: PurchaseTableLayout, rows: number) {
   const table = straightenBill(canvas, corners, rows);
   const { createWorker, PSM } = await import('tesseract.js');
-  const worker = await createWorker('eng');
+  const worker = await createWorker('eng',1,ocrPaths);
   try {
-    await worker.setParameters({ tessedit_pageseg_mode: PSM.SPARSE_TEXT });
+    await worker.setParameters({ tessedit_pageseg_mode: rows === 1 ? PSM.SINGLE_LINE : PSM.SPARSE_TEXT });
     return await readPurchaseTable(worker, table, layout, rows);
   } finally {
     await worker.terminate();
