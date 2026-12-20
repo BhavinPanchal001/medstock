@@ -180,7 +180,16 @@ export const draft = z.strictObject({
 });
 export const phone = required.regex(/^\+?[0-9]{7,15}$/);
 export const password = z.string().min(12).max(128);
-export const login = z.strictObject({ phone, password: z.string().min(1).max(128) });
+export const login = z.strictObject({
+  phone,
+  password: z.string().min(1).max(128),
+  storeCode: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(/^[a-z0-9][a-z0-9-]{2,31}$/)
+    .default('main'),
+});
 export const staff = z.strictObject({
   name: required,
   phone,

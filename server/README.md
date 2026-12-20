@@ -124,3 +124,46 @@ The production browser tests make all business changes through rendered controls
 For the independent OCI filesystem check run bash test/oci-smoke.sh in this directory after npm ci. It needs a fresh loopback cluster with CREATEDB, PostgreSQL clients, Linux user namespaces, chroot, curl, skopeo and umoci. Use NODE_OCI for an existing local node:24-bookworm-slim image directory tagged base. Otherwise the script retrieves the base image. It verifies the Dockerfile checksum and assembles its steps into an OCI image, unpacks it and starts the entrypoint twice as uid 1000. This method does not exercise Docker's build engine, cgroups or container networking. The normal image build command from the project root is docker build -f server/Dockerfile -t medstock-local server. Only use disposable runtime configuration and database connections for tests.
 
 Run node test/tables.mjs from server with the same disposable test settings for the two local supplier table layouts. It checks the single-row quantity, batch, prices, review draft, discard and an inconsistent amount. No cloud provider is invoked. When EVIDENCE_DIR is set, npm test also saves api-routes.txt containing the observed request methods, normalized paths and statuses for the API tests.
+
+## Multi-store SaaS foundation
+
+The existing store remains in its original schema (store code `main`); existing
+phone/password logins and pre-upgrade sessions continue working. Each new store
+has an independent PostgreSQL schema, including staff, credentials, sessions,
+medicines, stock movements, racks, customers, bills, suppliers, payments and
+invoice counters. Every authenticated operation selects exactly one schema from
+the validated session's store code; a token is hashed in full, including its
+store prefix. No request header or entity ID can independently select a tenant.
+The original per-schema `storeId: "store"` is a local record identifier, not an
+authorization boundary. Do not combine independent tenant exports on that field.
+
+### Operator onboarding (not a public signup)
+
+Run from `server` using a trusted operator environment with the database URI.
+Set `NEW_OWNER_PHONE`, `NEW_OWNER_PASSWORD` (at least 12 characters), and optionally
+`NEW_OWNER_NAME` as secured runtime variables; never commit them or put passwords
+on the command line. Create a tenant with a unique lowercase store code:
+
+    npm run tenant:manage -- create sunrise-medical "Sunrise Medical"
+    npm run tenant:manage -- list
+    npm run tenant:manage -- suspend sunrise-medical
+    npm run tenant:manage -- resume sunrise-medical
+
+Creation is atomic; duplicate codes are rejected without restoring or copying
+other stores' data. Suspension revokes sessions; resume requires a fresh login.
+The original `main` store cannot be suspended through this command. The owner
+uses their supplied code and credentials on the shared login page. Staff are
+managed by that store's owner from the existing Settings module.
+
+Migrations are applied to the existing schema and each registered tenant,
+including suspended tenants. Take a tested database backup before upgrading
+the hosted API. Use the same database connection/default schema as before
+and deploy the API before publishing the SaaS frontend. Do not run the old
+single-store API against new tenants. Platform administration currently uses
+the trusted CLI; self-service signup, subscriptions, billing, quota enforcement,
+and a web super-admin dashboard are intentionally outside this foundation.
+The shared app database role can access all schemas; protect its credentials
+and do not give customers direct database access.
+
+Integration test: run `TEST_DATABASE_URL=... node --test test/tenants.test.ts`
+against a disposable PostgreSQL database, never a live customer database.

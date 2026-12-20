@@ -110,7 +110,7 @@ interface PharmacyStoreState {
 
   // Auth / Layout
   loading: boolean;
-  loginAs: (phone: string, password: string) => Promise<void>;
+  loginAs: (phone: string, password: string, storeCode?: string) => Promise<void>;
   refresh: () => Promise<void>;
   hold: (cart: Omit<HeldCart, 'id' | 'heldAt'>) => Promise<void>;
   resume: (id: string) => Promise<void>;
@@ -244,8 +244,8 @@ export const usePharmacyStore = create<PharmacyStoreState>((set, get) => ({
   finderQuery: '',
   selectedFinderMedId: '',
   selectedRackSection: 'A-01-01',
-  loginAs: async (phone, password) => {
-    const result = await api<{ token: string }>('/auth/login', 'POST', { phone, password });
+  loginAs: async (phone, password, storeCode) => {
+    const result = await api<{ token: string }>('/auth/login', 'POST', { phone, password, ...(storeCode ? { storeCode } : {}) });
     setSession(result.token);
     try {
       await restore();

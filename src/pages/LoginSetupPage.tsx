@@ -7,6 +7,7 @@ import { useThemeStore } from '@/store/useThemeStore';
 
 export function LoginSetupPage() {
   const login = usePharmacyStore((s) => s.loginAs);
+  const [storeCode, setStoreCode] = useState('main');
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [pending, setPending] = useState(false);
@@ -48,7 +49,7 @@ export function LoginSetupPage() {
         <div className="flex items-start gap-2.5 p-3.5 rounded-xl bg-[#F0F9FF] border border-[#0369A1]/20 text-xs sm:text-sm text-[#172B36]">
           <Info className="w-4 h-4 text-[#0369A1] shrink-0 mt-0.5" />
           <span>
-            Sign in with your staff phone number and password. Store setup is available in Settings after
+            Enter the store code provided by MedStock, then sign in with your staff phone number and password. Store setup is available in Settings after
             sign-in.
           </span>
         </div>
@@ -60,7 +61,7 @@ export function LoginSetupPage() {
             if (pending) return;
             setPending(true);
             try {
-              await login(phone.trim(), password);
+              await login(phone.trim(), password, storeCode.trim().toLowerCase());
             } catch (error) {
               toast.error(error instanceof Error ? error.message : 'Sign-in failed');
             } finally {
@@ -69,6 +70,13 @@ export function LoginSetupPage() {
           }}
         >
           <h2 className="text-sm font-bold text-[#172B36]">Staff sign-in</h2>
+          <Input
+            label="Store code"
+            required
+            autoComplete="organization"
+            value={storeCode}
+            onChange={(e) => setStoreCode(e.target.value)}
+          />
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <Input
               label="Phone"

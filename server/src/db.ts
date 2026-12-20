@@ -1,4 +1,5 @@
 import pg from 'pg';
+import { randomUUID } from 'node:crypto';
 import { readFile, readdir } from 'node:fs/promises';
 import type {
   StoreProfile,
@@ -83,16 +84,101 @@ export async function transaction<T>(pool: pg.Pool, write: boolean, fn: (db: Db)
     db.release();
   }
 }
-export async function migrate(pool: pg.Pool) {
+// The original store stays in the connection's default schema. Other stores
+// get independently migrated schemas; the registry is never in a tenant schema.
+export const primaryStore = 'main';
+export const storeCodePattern = /^[a-z0-9][a-z0-9-]{2,31}$/;
+export async function selectTenant(db: Db, code: string, write = false) {
+  check(storeCodePattern.test(code), 'Invalid login or session', 401);
+  const {
+    rows: [{ schema }],
+  } = await db.query<{ schema: string }>('SELECT current_schema() AS schema');
+  check(schema, 'Database connection requires a default schema');
+  await setSchema(db, schema);
+  if (code === primaryStore) return;
+  const {
+    rows: [tenant],
+  } = await db.query<{ schema_name: string }>(
+    'SELECT schema_name FROM medstock_tenants WHERE code=$1 AND active' + (write ? ' FOR SHARE' : ''),
+    [code],
+  );
+  check(tenant && /^medstock_[a-f0-9]{32}$/.test(tenant.schema_name), 'Invalid login or session', 401);
+  await setSchema(db, tenant.schema_name);
+}
+async function setSchema(db: Db, schema: string) {
+  // Only one schema, no public fallback. Transaction-local configuration is
+  // automatically reset when the pooled connection is committed or rolled back.
+  await db.query("SELECT set_config('search_path', quote_ident($1), true)", [schema]);
+}
+export async function tenantTransaction<T>(
+  pool: pg.Pool,
+  write: boolean,
+  code: string,
+  fn: (db: Db) => Promise<T>,
+) {
+  return transaction(pool, write, async (db) => {
+    await selectTenant(db, code, write);
+    return fn(db);
+  });
+}
+async function migrateSchema(db: Db) {
   const dir = new URL('../migrations/', import.meta.url);
+  await db.query('CREATE TABLE IF NOT EXISTS migrations(name text PRIMARY KEY)');
+  for (const name of (await readdir(dir)).sort().filter((n) => n.endsWith('.sql'))) {
+    if ((await db.query('SELECT 1 FROM migrations WHERE name=$1', [name])).rowCount) continue;
+    await db.query(await readFile(new URL(name, dir), 'utf8'));
+    await db.query('INSERT INTO migrations VALUES ($1)', [name]);
+  }
+}
+export async function migrate(pool: pg.Pool) {
   await transaction(pool, true, async (db) => {
     await db.query('SELECT pg_advisory_xact_lock(456272)');
-    await db.query('CREATE TABLE IF NOT EXISTS migrations(name text PRIMARY KEY)');
-    for (const name of (await readdir(dir)).sort().filter((n) => n.endsWith('.sql'))) {
-      if ((await db.query('SELECT 1 FROM migrations WHERE name=$1', [name])).rowCount) continue;
-      await db.query(await readFile(new URL(name, dir), 'utf8'));
-      await db.query('INSERT INTO migrations VALUES ($1)', [name]);
+    const {
+      rows: [{ schema }],
+    } = await db.query<{ schema: string }>('SELECT current_schema() AS schema');
+    check(schema, 'Database connection requires a default schema');
+    await setSchema(db, schema);
+    await migrateSchema(db);
+    await db.query(`CREATE TABLE IF NOT EXISTS medstock_tenants (
+      code text PRIMARY KEY CHECK (code ~ '^[a-z0-9][a-z0-9-]{2,31}$' AND code <> 'main'),
+      schema_name text NOT NULL UNIQUE CHECK (schema_name ~ '^medstock_[a-f0-9]{32}$'),
+      active boolean NOT NULL DEFAULT true,
+      created_at timestamptz NOT NULL DEFAULT now()
+    )`);
+    const tenants = (
+      await db.query<{ schema_name: string }>('SELECT schema_name FROM medstock_tenants ORDER BY code')
+    ).rows;
+    for (const tenant of tenants) {
+      await setSchema(db, tenant.schema_name);
+      await migrateSchema(db);
     }
+  });
+}
+// Provisioning runs only under operator control, never from an ordinary staff
+// session. Registry, schema, migrations and owner are committed atomically.
+export async function provisionSchema<T>(
+  pool: pg.Pool,
+  code: string,
+  initialize: (db: Db) => Promise<T>,
+) {
+  check(
+    storeCodePattern.test(code) && code !== primaryStore,
+    'Choose a unique store code (3–32 lowercase letters, numbers or hyphens; main is reserved)',
+  );
+  return transaction(pool, true, async (db) => {
+    await db.query('SELECT pg_advisory_xact_lock(456272)');
+    check(
+      !(await db.query('SELECT 1 FROM medstock_tenants WHERE code=$1', [code])).rowCount,
+      'Store code already exists',
+      409,
+    );
+    const schema = 'medstock_' + randomUUID().replaceAll('-', '');
+    // Generated identifier (not user-controlled); PostgreSQL DDL cannot bind it.
+    await db.query('CREATE SCHEMA "' + schema + '"');
+    await db.query('INSERT INTO medstock_tenants(code,schema_name) VALUES($1,$2)', [code, schema]);
+    await setSchema(db, schema);
+    await migrateSchema(db);
+    return initialize(db);
   });
 }
 // Table and filter expressions are internal constants. Request values use parameters.
