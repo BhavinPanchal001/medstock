@@ -1,3 +1,4 @@
+import { networkPrinter, printJob, sendReceipt } from './printer.ts';
 import express, { type Request, type ErrorRequestHandler } from 'express';
 import { platformRouter } from './platform.ts';
 import { rateLimit } from 'express-rate-limit';
@@ -93,6 +94,22 @@ export function createApp(pool: pg.Pool) {
       );
     },
   );
+  api.post('/printer/print', rateLimit({ windowMs: 60000, limit: 60 }), async (req, res) => {
+    const code = sessionStore(req.get('Authorization'));
+    const receipt = await tenantTransaction(pool, false, code, async (db) => {
+      const user = await actor(db, req.get('Authorization'));
+      const job = printJob.parse(req.body);
+      const { profile, settings } = await store(db, false);
+      if ('invoiceId' in job) {
+        permit(user, 'billing', 'reports');
+        return { profile, settings, invoice: await one(db, 'sales', s.id.parse(job.invoiceId)) };
+      }
+      permit(user, 'staffSettings');
+      return { profile, settings: { ...settings, thermalPaperWidth: job.testWidth } };
+    });
+    await sendReceipt(receipt, code);
+    res.json({ ok: true });
+  });
   function route(
     method: 'get' | 'post' | 'put' | 'delete',
     path: string,
@@ -157,6 +174,9 @@ export function createApp(pool: pg.Pool) {
     await db.query('DELETE FROM sessions WHERE digest=$1', [sessionKey(req.get('Authorization'))]);
     return { ok: true };
   });
+  get('/printer', ['staffSettings'], ({ req }) => ({
+    target: networkPrinter(sessionStore(req.get('Authorization'))),
+  }));
   get('/store', [], ({ shop }) => shop.profile);
   get('/settings', [], ({ shop }) => shop.settings);
   put('/store', ['staffSettings'], async ({ db, body }) => {

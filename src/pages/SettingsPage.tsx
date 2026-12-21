@@ -1,6 +1,7 @@
+import { PrinterSettings } from '@/components/ThermalReceipt';
 import { showError } from '@/services/api';
 import { useState } from 'react';
-import { DatabaseBackup, Moon, Printer, RefreshCw, Save, Sun } from 'lucide-react';
+import { DatabaseBackup, Moon, RefreshCw, Save, Sun } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button, Card, Input, SectionHeader } from '@/components/ui/Primitives';
 import { usePharmacyStore } from '@/store/usePharmacyStore';
@@ -107,12 +108,6 @@ export function SettingsPage() {
         <div className="border-t border-[#E2E8F0] pt-4 flex flex-wrap gap-2">
           <Button
             variant="outline"
-            onClick={() => toast.info('Thermal printer integration is deferred to production.')}
-          >
-            <Printer className="w-4 h-4" /> Test Printer (Demo)
-          </Button>
-          <Button
-            variant="outline"
             onClick={() => toast.info('Backups are managed on the database server.')}
           >
             <DatabaseBackup className="w-4 h-4" /> Backup Data (Demo)
@@ -128,6 +123,7 @@ export function SettingsPage() {
           </Button>
         </div>
       </Card>
+      <PrinterSettings />
     </div>
   );
 }

@@ -93,6 +93,18 @@ test('SaaS provisioning, legacy upgrade, authentication and cross-store isolatio
     assert.equal((await call('/auth/login', '', { phone, password: passwordA })).storeCode, 'main');
     const a = await login('sunrise', passwordB),
       b = await login('moonlight', passwordC);
+    const env = { ...process.env };
+    try {
+      process.env.MEDSTOCK_PRINTER_SUNRISE_IP = '192.0.2.10';
+      process.env.MEDSTOCK_PRINTER_SUNRISE_PORT = '9100';
+      delete process.env.MEDSTOCK_PRINTER_MOONLIGHT_IP;
+      assert.deepEqual((await call('/printer', a)).target, { host: '192.0.2.10', port: 9100 });
+      assert.equal((await call('/printer', b)).target, null);
+      await call('/printer/print', b, { testWidth: '58mm' }, 503);
+      await call('/printer/print', b, { testWidth: '58mm', storeCode: 'sunrise' }, 422);
+    } finally {
+      process.env = env;
+    }
     await login('moonlight', passwordB, 401);
     await login('missing', passwordB, 401);
     await call('/workspace', 'moonlight.' + a.split('.')[1], undefined, 401);

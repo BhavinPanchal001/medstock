@@ -1,9 +1,10 @@
 import type { Medicine, SaleInvoice } from '@/types/pharmacy';
-import { formatPaise, formatDateTime } from '@/utils/formatters';
+import { printReceipt } from '@/services/printer';
 import { usePharmacyStore } from '@/store/usePharmacyStore';
 
 export function packs(m: Medicine, n: number) {
-  const count = (v: number, label: string) => v + ' ' + label + (v === 1 || label.endsWith('s') ? '' : 's');
+  const count = (v: number, label: string) =>
+    v + ' ' + label + (v === 1 || label.endsWith('s') ? '' : 's');
   const units = count(n, m.baseUnitLabel);
   if (m.unitsPerPack <= 1 || n < m.unitsPerPack) return units;
   const rest = n % m.unitsPerPack;
@@ -18,46 +19,8 @@ export function packs(m: Medicine, n: number) {
 export function loose(m: Medicine) {
   return m.unitsPerPack === 1 || !m.packOnly;
 }
-export function saleStatus(inv: SaleInvoice) {
-  return inv.isReturned ? 'Returned' : inv.paymentMethod === 'credit' ? 'Due at sale' : 'Paid';
-}
+export { saleStatus } from '@/utils/receipt';
 export function printSale(inv: SaleInvoice) {
-  const profile = usePharmacyStore.getState().snapshot.storeProfile;
-  const paper = document.createElement('article');
-  paper.id = 'counter-receipt';
-  function line(text: string, bold = false) {
-    const el = document.createElement(bold ? 'h3' : 'p');
-    el.textContent = text;
-    paper.append(el);
-  }
-  line(profile.name, true);
-  line(profile.address);
-  line('GSTIN ' + profile.gstin + ' · DL ' + profile.drugLicenceNo);
-  line(inv.invoiceNumber + ' · ' + formatDateTime(inv.createdAt));
-  line(inv.customerName + ' · ' + inv.cashierName);
-  for (const i of inv.items) {
-    line(i.medicineName + ' · ' + i.batchNumber, true);
-    line(
-      i.quantity +
-        ' ' +
-        i.unitLabel +
-        ' × ' +
-        formatPaise(i.unitPricePaise, true) +
-        (i.discountPercent ? ' less ' + i.discountPercent + '%' : '') +
-        ' · ' +
-        formatPaise(i.lineTotalPaise, true),
-    );
-  }
-  if (usePharmacyStore.getState().snapshot.settings.printGstBreakup) line('GST included ' + formatPaise(inv.gstPaise, true));
-  if (inv.discountPaise) line('Bill discount ' + formatPaise(inv.discountPaise, true));
-  line(
-    saleStatus(inv) + ' · ' + inv.paymentMethod.toUpperCase() + ' · ' + formatPaise(inv.totalPaise, true),
-    true,
-  );
-  document.body.append(paper);
-  try {
-    window.print();
-  } finally {
-    paper.remove();
-  }
+  const { storeProfile, settings } = usePharmacyStore.getState().snapshot;
+  printReceipt({ profile: storeProfile, settings, invoice: inv });
 }
