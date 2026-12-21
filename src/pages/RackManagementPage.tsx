@@ -93,6 +93,9 @@ export function RackManagementPage() {
         onSelectSection={setSelectedRackSection}
       />
 
+      {snapshot.locations.some(l => l.sectionCode === 'UNASSIGNED' && l.quantityBaseUnits > 0) && (
+        <Button variant="outline" onClick={() => setSelectedRackSection('UNASSIGNED')}>Unassigned stock</Button>
+      )}
       <Card className="p-4 space-y-3">
         <div className="flex items-center gap-2.5">
           <StatusBadge label={`Section ${selectedRackSection}`} icon={MapPin} tone="info" />

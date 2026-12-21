@@ -6,6 +6,20 @@ export function setPlatformSession(token: string) {
   if (token) sessionStorage.setItem(key, token);
   else sessionStorage.removeItem(key);
 }
+// Clear the tab immediately, even if the network is unavailable.
+export async function leaveAdministration() {
+  const token = platformSession();
+  if (!token) return;
+  setPlatformSession("");
+  const response = await fetch(base + "/logout", {
+    method: "POST",
+    headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+    body: "{}",
+    keepalive: true,
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!response.ok && response.status !== 401) throw Error("Sign-out failed");
+}
 export async function platformApi<T>(
   path: string,
   method = "GET",

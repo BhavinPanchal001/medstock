@@ -87,7 +87,7 @@ export const opening = z.strictObject({ ...openingFields, medicineId: id });
 export const imports = z.strictObject({
   entries: z
     .array(
-      z.strictObject({ row: quantity, medicine, opening: z.strictObject(openingFields).optional() }),
+      z.strictObject({ row: quantity, medicine, opening: z.strictObject({ ...openingFields, sectionCode: id.default('UNASSIGNED') }).optional() }),
     )
     .min(1)
     .max(1000),

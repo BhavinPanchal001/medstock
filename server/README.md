@@ -159,9 +159,8 @@ Migrations are applied to the existing schema and each registered tenant,
 including suspended tenants. Take a tested database backup before upgrading
 the hosted API. Use the same database connection/default schema as before
 and deploy the API before publishing the SaaS frontend. Do not run the old
-single-store API against new tenants. Platform administration currently uses
-the trusted CLI; self-service signup, subscriptions, billing, quota enforcement,
-and a web super-admin dashboard are intentionally outside this foundation.
+single-store API against new tenants. Use the Super Admin dashboard for subscriptions. The operator CLI remains
+available for recovery and legacy provisioning.
 The shared app database role can access all schemas; protect its credentials
 and do not give customers direct database access.
 
@@ -196,12 +195,24 @@ sign-in link on the store login page). The portal includes:
 - Suspension revokes staff sessions; reactivation does not override an
   expired subscription. Subscription expiry is enforced on every tenant API
   request and sign-in. To renew, select a plan, trial/paid status and inclusive
-  India expiry date. Renewal requires staff to sign in again.
+  India expiry date. Renewal requires staff to sign in again. Include the
+  version from the store directory in PUT /platform/stores/:code/subscription
+  (null for an unassigned legacy store). A stale version returns 409. Reload
+  and review the current dates before submitting again. A zero-day trial plan
+  only accepts paid subscriptions.
+- Leaving the administration area for the store clears the tab's admin session
+  and requests server logout. Sign out explicitly before handing over a device.
+- A store marked Store data unavailable needs operator review. Check its
+  database schema and server logs. Other directory entries remain available.
 - Manual payment recording in paise, method, date and per-store unique
   transaction/receipt reference. Recording a payment does not charge a
   customer or renew access. Renew access separately after payment verification.
   Payment totals represent receipts recorded by the operator, not bank-verified
-  revenue; latest 100 payment and audit rows are shown.
+  revenue. Payments and activity each load 100 rows at a time. Use Load older
+  payments or Load older activity to view earlier entries. The API returns
+  morePayments and moreActivity on /platform/overview. For the next page,
+  GET /platform/history/payments or /platform/history/activity with the last
+  visible id in the before query parameter. Responses contain rows and more.
 - The original `main` store remains protected and legacy CLI-provisioned stores
   without a subscription retain access until an operator assigns one.
   Existing inventory and billing behavior remain unchanged.
@@ -213,3 +224,7 @@ customer rollout. No public signup, online payment gateway, recurring
 autopay, tax invoicing for subscriptions, usage quotas or MFA are included.
 Run `TEST_DATABASE_URL=... BROWSER_BIN=... node --test test/platform.test.ts`
 in a disposable PostgreSQL database after building the React frontend.
+
+## Deferred shelf assignment
+
+Both Purchase price per pack and Cost per pack are accepted as alternative headers. Leave Shelf section blank for sellable UNASSIGNED stock. Enter individual units. Use Stock → medicine → Move to shelf → Move → Confirm Move to assign a physical shelf later. Run node test/excel.mjs with TEST_IMPORT_TEMPLATE pointing to an optional blank revised workbook.

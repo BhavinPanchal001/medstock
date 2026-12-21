@@ -6,6 +6,7 @@ import type { CellObject, WorkBook } from 'xlsx';
 
 type Field = keyof typeof stockImportColumns;
 const headers = new Map(Object.entries(stockImportColumns).map(([field, label]) => [label.toLowerCase(), field as Field]));
+headers.set('purchase price per pack', 'cost');
 const MAX_ROWS = 1000;
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 

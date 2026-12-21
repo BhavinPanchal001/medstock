@@ -150,24 +150,77 @@ test('Super Admin authentication, plans, store lifecycle, subscription expiry, p
       'expired',
     );
     const future = new Date(Date.now() + 86400000 * 30).toISOString().slice(0, 10);
+    const subscription = '/platform/stores/alpha/subscription';
+    const version = o.stores.find((s: {code:string}) => s.code === 'alpha').version;
+    const noTrial = (await call('/platform/plans',token,{...plan,name:'No trial', trialDays:0})).id;
+    await call(subscription,token,{planId:noTrial,kind:'trial',expiresOn:future,version},422,'PUT');
+    const renewed = { planId:id,kind:'paid',expiresOn:future,version };
     await call(
       '/platform/stores/alpha/subscription',
       token,
-      { planId: id, kind: 'paid', expiresOn: future },
+      renewed,
       200,
       'PUT',
     );
+    await call(subscription,token,{...renewed,expiresOn:'2099-01-01'},409,'PUT');
+    const current = (await call('/platform/overview',token)).stores.find((s:{code:string})=>s.code==='alpha');
+    assert.equal(current.expires_at, future+'T18:30:00.000Z');
+    assert.notEqual(current.version,version);
     await call('/workspace', again, undefined, 401);
     await call('/auth/login', '', {
       phone: create.ownerPhone,
       password: ownerSecret,
       storeCode: 'alpha',
     });
-    await call('/platform/plans/' + id, token, { ...plan, active: false }, 200, 'PUT');
+    const holder = await pool.connect();
+    try {
+      await holder.query('BEGIN');
+      await holder.query('SELECT pg_advisory_xact_lock(456272)');
+      const pending = call('/platform/stores',token,{...create,code:'queued'},404);
+      let waiting = false;
+      for (let i=0; i<150 && !waiting; i++) {
+        waiting = !!(await pool.query("SELECT 1 FROM pg_locks WHERE locktype='advisory' AND objid=456272 AND NOT granted")).rowCount;
+        if (!waiting) await new Promise(r=>setTimeout(r,20));
+      }
+      assert(waiting);
+      await call('/platform/plans/' + id, token, { ...plan, active: false }, 200, 'PUT');
+      await holder.query('COMMIT');
+      await pending;
+    } finally {
+      await holder.query('ROLLBACK');
+      holder.release();
+    }
     await call('/platform/stores', token, { ...create, code: 'blocked' }, 404);
     await call('/platform/plans/' + id, token, plan, 200, 'PUT');
     await migrate(pool);
     assert.equal((await call('/platform/overview', token)).stores.length, 3);
+    const betaSchema = (await pool.query("SELECT schema_name FROM medstock_tenants WHERE code='beta'")).rows[0].schema_name;
+    assert.match(betaSchema,/^medstock_[a-f0-9]{32}$/);
+    await admin.query('ALTER TABLE '+betaSchema+'.staff RENAME TO offline_staff');
+    try {
+      const directory = await call('/platform/overview',token);
+      assert.equal(directory.stores.find((s:{code:string})=>s.code==='beta').unavailable,true);
+      assert.equal(directory.stores.find((s:{code:string})=>s.code==='alpha').name,'Alpha Pharmacy');
+    } finally {
+      await admin.query('ALTER TABLE '+betaSchema+'.offline_staff RENAME TO staff');
+    }
+    await pool.query(`INSERT INTO platform_payments
+      SELECT gen_random_uuid(),'alpha',100,'Cash','OLD-'||i,'2025-01-01',now() FROM generate_series(1,101) i`);
+    await pool.query(`INSERT INTO platform_audit(action,target)
+      SELECT 'fixture','test' FROM generate_series(1,101)`);
+    const history = await call('/platform/overview',token);
+    for (const kind of ['payments','activity']) {
+      const first = history[kind];
+      assert.equal(first.length,100);
+      const path='/platform/history/'+kind+'?before='+first.at(-1).id;
+      await call(path,owner,undefined,401);
+      const second = await call(path,token);
+      assert(second.rows.length > 0 && !second.more);
+      const all = [...first,...second.rows];
+      assert.equal(new Set(all.map(r=>r.id)).size,all.length);
+      if(kind==='payments') assert.equal(all.length,102);
+    }
+    console.log('PASS stale renewal, zero trial, queued onboarding, damaged tenant, paged history');
     await call('/platform/logout', token, {});
     await call('/platform/overview', token, undefined, 401);
 
@@ -210,6 +263,13 @@ test('Super Admin authentication, plans, store lifecycle, subscription expiry, p
       await page.getByRole('dialog').waitFor({ state: 'hidden' });
       await page.getByRole('button', { name: 'Payments', exact: true }).click();
       await page.getByText('BROWSER-001', { exact: true }).waitFor();
+      await page.getByText('Load older payments').click();
+      await page.getByText('Load older payments').waitFor({state:'hidden'});
+      assert.equal(await page.locator('tbody tr').count(),103);
+      await page.getByRole('button',{name:'Activity',exact:true}).click();
+      await page.getByText('Load older activity').click();
+      await page.getByText('Load older activity').waitFor({state:'hidden'});
+      assert((await page.locator('tbody tr').count())>100);
       await page.getByRole('button', { name: 'Medical stores', exact: true }).click();
       await page.getByRole('button', { name: 'Manage Browser Pharmacy' }).click();
       await page.getByText('Suspend store', { exact: true }).click();
@@ -237,6 +297,18 @@ test('Super Admin authentication, plans, store lifecycle, subscription expiry, p
         .filter({ hasText: 'Browser Pharmacy' })
         .getByText('Paid', { exact: true })
         .waitFor();
+      const displayed = new Date(future).toLocaleDateString('en-IN',{dateStyle:'medium',timeZone:'Asia/Kolkata'});
+      await page.getByRole('row').filter({hasText:'Browser Pharmacy'}).getByText(displayed,{exact:true}).waitFor();
+      const [logout] = await Promise.all([
+        page.waitForResponse(r=>r.url().endsWith('/platform/logout')),
+        page.getByText('Store application',{exact:true}).click(),
+      ]);
+      assert.equal(logout.status(),200);
+      await page.goto(origin + '/medstock/super-admin');
+      await page.getByLabel('Admin email').fill(adminEmail);
+      await page.getByLabel('Admin password').fill(secret);
+      await page.getByRole('button', { name: 'Sign in to Super Admin' }).click();
+      await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor();
       console.log('PASS browser onboarding, plan, payment, suspension, renewal');
       await page.reload();
       await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor();

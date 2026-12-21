@@ -44,9 +44,11 @@ type Shop = {
   code: string;
   name: string;
   phone: string;
-  staff: number;
-  medicines: number;
-  sales: number;
+  unavailable?: boolean;
+  version: string | null;
+  staff: number | null;
+  medicines: number | null;
+  sales: number | null;
   active: boolean;
   protected: boolean;
   status: "legacy" | "trial" | "paid" | "expired" | "suspended";
@@ -76,6 +78,8 @@ type Overview = {
   payments: Payment[];
   total: string;
   activity: Activity[];
+  morePayments: boolean;
+  moreActivity: boolean;
 };
 type Tab = "Overview" | "Medical stores" | "Plans" | "Payments" | "Activity";
 type Dialog =
@@ -185,6 +189,26 @@ export function SuperAdminPage() {
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [selectedPlan, setSelectedPlan] = useState("");
   const [kind, setKind] = useState<"trial" | "paid">("trial");
+  async function older(kind: "payments" | "activity") {
+    const before = data?.[kind].at(-1)?.id;
+    if (!before || busy) return;
+    setBusy(true);
+    try {
+      const page = await platformApi<{ rows: Payment[] | Activity[]; more: boolean }>(
+        "/history/" + kind + "?before=" + encodeURIComponent(before)
+      );
+      setData(current => {
+        if (!current || current[kind].at(-1)?.id !== before) return current;
+        return kind === "payments"
+          ? { ...current, payments: current.payments.concat(page.rows as Payment[]), morePayments: page.more }
+          : { ...current, activity: current.activity.concat(page.rows as Activity[]), moreActivity: page.more };
+      });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not load older records");
+    } finally {
+      setBusy(false);
+    }
+  }
   async function load() {
     try {
       setError("");
@@ -211,10 +235,10 @@ export function SuperAdminPage() {
       "shop" in d
         ? data?.plans.find((p) => p.id === d.shop.plan_id && p.active)
         : undefined;
-    const first = preferred || data?.plans.find((p) => p.active);
+    const first = "shop" in d && d.shop.plan_id ? preferred : data?.plans.find((p) => p.active);
     setSelectedPlan(first?.id || "");
     setKind(
-      "shop" in d && d.shop.kind
+      "shop" in d && d.shop.kind && first?.trial_days
         ? d.shop.kind
         : first?.trial_days
           ? "trial"
@@ -287,7 +311,7 @@ export function SuperAdminPage() {
         await platformApi(
           "/stores/" + dialog.shop.code + "/subscription",
           "PUT",
-          { planId: selectedPlan, kind, expiresOn: str("expires") },
+          { planId: selectedPlan, kind, expiresOn: str("expires"), version: dialog.shop.version },
         );
       } else if (dialog.type === "payment") {
         await platformApi("/stores/" + dialog.shop.code + "/payments", "POST", {
@@ -305,6 +329,10 @@ export function SuperAdminPage() {
       toast.success("Saved successfully");
       await load();
     } catch (e) {
+      if (dialog.type === "subscription" && e instanceof Error && e.message.startsWith("Subscription changed")) {
+        setDialog(null);
+        await load();
+      }
       toast.error(e instanceof Error ? e.message : "Save failed");
     } finally {
       setBusy(false);
@@ -392,15 +420,15 @@ export function SuperAdminPage() {
                   </span>
                 </td>
                 <td>
-                  <Badge shop={s} />
+                  {s.unavailable ? <span role="alert">Store data unavailable</span> : <Badge shop={s} />}
                 </td>
                 <td>{s.plan_name || "—"}</td>
-                <td>{date(s.expires_at)}</td>
-                <td>{s.staff}</td>
-                <td>{s.medicines}</td>
-                <td>{s.sales}</td>
+                <td>{s.expires_at ? date(dateField(s.expires_at)) : "—"}</td>
+                <td>{s.staff ?? "—"}</td>
+                <td>{s.medicines ?? "—"}</td>
+                <td>{s.sales ?? "—"}</td>
                 <td className="text-right">
-                  {s.protected ? (
+                  {s.unavailable ? "Needs review" : s.protected ? (
                     <span className="text-xs text-[#64748B]">Protected</span>
                   ) : (
                     <RowActionMenu
@@ -727,6 +755,7 @@ export function SuperAdminPage() {
                       </Empty>
                     )}
                   </div>
+                  {data.morePayments && <Button disabled={busy} onClick={() => older("payments")}>Load older payments</Button>}
                 </Card>
               )}
               {tab === "Activity" && (
@@ -760,6 +789,7 @@ export function SuperAdminPage() {
                       <Empty>No administrative activity yet.</Empty>
                     )}
                   </div>
+                  {data.moreActivity && <Button disabled={busy} onClick={() => older("activity")}>Load older activity</Button>}
                 </Card>
               )}
             </>
@@ -876,7 +906,6 @@ export function SuperAdminPage() {
                   <option
                     value="trial"
                     disabled={
-                      dialog.type === "store" &&
                       !plans.find((p) => p.id === selectedPlan)?.trial_days
                     }
                   >

@@ -27,6 +27,7 @@ const subscriptionInput = z.strictObject({
   planId: z.uuid(),
   kind: z.enum(['trial', 'paid']),
   expiresOn: z.iso.date(),
+  version: z.string().regex(/^\d+$/).nullable(),
 });
 const onboarding = z.strictObject({
   code,
@@ -78,7 +79,7 @@ async function audit(db: Db, action: string, target: string, details: object = {
 }
 async function plan(db: Db, id: string, active = false) {
   const result = (
-    await db.query('SELECT * FROM platform_plans WHERE id=$1' + (active ? ' AND active' : ''), [id])
+    await db.query('SELECT * FROM platform_plans WHERE id=$1' + (active ? ' AND active FOR SHARE' : ''), [id])
   ).rows[0];
   check(result, 'Plan not found or inactive', 404);
   return result;
@@ -109,6 +110,30 @@ async function storeSummary(db: Db, schema: string, code: string) {
     )
   ).rows[0];
   return { code, name: profile?.name || code, phone: profile?.phone || '', ...usage };
+}
+// Preserve the directory even if a single tenant needs schema repair.
+async function safeSummary(db: Db, schema: string, code: string) {
+  await db.query('SAVEPOINT tenant_summary');
+  try {
+    return await storeSummary(db, schema, code);
+  } catch (error) {
+    await db.query('ROLLBACK TO SAVEPOINT tenant_summary');
+    console.error('Store summary unavailable', code, (error as {code?: string}).code);
+    return { code, name: code, phone: '', unavailable: true, staff: null, medicines: null, sales: null };
+  } finally {
+    await db.query('RELEASE SAVEPOINT tenant_summary');
+  }
+}
+const versionSql = '(extract(epoch from s.updated_at)*1000000)::bigint::text';
+async function history(db: Db, kind: 'payments' | 'activity', before?: string) {
+  const rows = kind === 'payments'
+    ? (await db.query(`SELECT id,store_code,amount_paise,method,reference,paid_on
+         FROM platform_payments WHERE $1::uuid IS NULL OR (paid_on,created_at,id) <
+         (SELECT paid_on,created_at,id FROM platform_payments WHERE id=$1)
+         ORDER BY paid_on DESC,created_at DESC,id DESC LIMIT 101`, [before])).rows
+    : (await db.query(`SELECT id,action,target,details,created_at FROM platform_audit
+         WHERE $1::bigint IS NULL OR id < $1 ORDER BY id DESC LIMIT 101`, [before])).rows;
+  return { rows: rows.slice(0,100), more: rows.length > 100 };
 }
 export function platformRouter(pool: pg.Pool) {
   const router = express.Router();
@@ -154,16 +179,21 @@ export function platformRouter(pool: pg.Pool) {
     await db.query('DELETE FROM platform_sessions WHERE digest=$1', [adminDigest(req)]);
     return { ok: true };
   });
+  route('get', '/history/:kind', async (db, req) => {
+    const kind = z.enum(['payments','activity']).parse(req.params.kind);
+    const before = (kind === 'payments' ? z.uuid() : z.string().regex(/^\d{1,18}$/)).parse(req.query.before);
+    return history(db, kind, before);
+  });
   route('get', '/overview', async (db) => {
     const base = (await db.query('SELECT current_schema() AS schema')).rows[0].schema;
     const rows = (
-      await db.query(`SELECT t.code,t.schema_name,t.active,t.created_at,s.kind,s.expires_at,s.plan_id,p.name AS plan_name,
+      await db.query(`SELECT t.code,t.schema_name,t.active,t.created_at,s.kind,s.expires_at,${versionSql} AS version,s.plan_id,p.name AS plan_name,
       CASE WHEN NOT t.active THEN 'suspended' WHEN s.expires_at<=now() THEN 'expired' WHEN s.kind='trial' THEN 'trial' WHEN s.kind='paid' THEN 'paid' ELSE 'legacy' END AS status
       FROM medstock_tenants t LEFT JOIN platform_subscriptions s ON s.store_code=t.code LEFT JOIN platform_plans p ON p.id=s.plan_id ORDER BY t.created_at DESC`)
     ).rows;
     const stores = [
       {
-        ...(await storeSummary(db, base, 'main')),
+        ...(await safeSummary(db, base, 'main')),
         active: true,
         status: 'legacy',
         protected: true,
@@ -176,23 +206,14 @@ export function platformRouter(pool: pg.Pool) {
     ];
     for (const row of rows) {
       const { schema_name, ...meta } = row;
-      stores.push({ ...meta, ...(await storeSummary(db, schema_name, row.code)), protected: false });
+      stores.push({ ...meta, ...(await safeSummary(db, schema_name, row.code)), protected: false });
     }
     const plans = (await db.query('SELECT * FROM platform_plans ORDER BY active DESC,name')).rows;
-    const payments = (
-      await db.query(
-        'SELECT id,store_code,amount_paise,method,reference,paid_on FROM platform_payments ORDER BY paid_on DESC,created_at DESC LIMIT 100',
-      )
-    ).rows;
-    const total = (
-      await db.query('SELECT coalesce(sum(amount_paise),0)::text AS total FROM platform_payments')
-    ).rows[0].total;
-    const activity = (
-      await db.query(
-        'SELECT id,action,target,details,created_at FROM platform_audit ORDER BY id DESC LIMIT 100',
-      )
-    ).rows;
-    return { stores, plans, payments, total, activity };
+    const payments = await history(db,'payments');
+    const activity = await history(db,'activity');
+    const total = (await db.query('SELECT coalesce(sum(amount_paise),0)::text AS total FROM platform_payments')).rows[0].total;
+    return { stores, plans, payments: payments.rows, morePayments: payments.more,
+      activity: activity.rows, moreActivity: activity.more, total };
   });
   route('post', '/plans', async (db, req) => {
     const p = planInput.parse(req.body),
@@ -221,6 +242,8 @@ export function platformRouter(pool: pg.Pool) {
   });
   route('post', '/stores', async (db, req) => {
     const input = onboarding.parse(req.body);
+    // Wait for provisioning before reading the plan, then hold it through commit.
+    await db.query('SELECT pg_advisory_xact_lock(456272)');
     const p = await plan(db, input.planId, true);
     const days = input.kind === 'trial' ? p.trial_days : p.period_days;
     check(days > 0, 'This plan has no trial period');
@@ -256,13 +279,17 @@ export function platformRouter(pool: pg.Pool) {
       input = subscriptionInput.parse(req.body);
     const schema = await lockTenant(db, c);
     const p = await plan(db, input.planId, true);
+    check(input.kind !== 'trial' || p.trial_days > 0, 'This plan has no trial period');
+    const current = await db.query(`SELECT ${versionSql} AS version FROM platform_subscriptions s WHERE store_code=$1`, [c]);
+    check((current.rows[0]?.version ?? null) === input.version,
+      'Subscription changed. Reload the store and review its latest dates before saving.', 409);
     const expires = new Date(input.expiresOn + 'T18:30:00.000Z'); // midnight after selected India business date
     check(
       Number.isFinite(expires.getTime()) && expires.getTime() > Date.now(),
       'Choose a future expiry date',
     );
     await db.query(
-      'INSERT INTO platform_subscriptions(store_code,plan_id,kind,expires_at) VALUES($1,$2,$3,$4) ON CONFLICT(store_code) DO UPDATE SET plan_id=excluded.plan_id,kind=excluded.kind,expires_at=excluded.expires_at,updated_at=now()',
+      `INSERT INTO platform_subscriptions(store_code,plan_id,kind,expires_at) VALUES($1,$2,$3,$4) ON CONFLICT(store_code) DO UPDATE SET plan_id=excluded.plan_id,kind=excluded.kind,expires_at=excluded.expires_at,updated_at=greatest(clock_timestamp(),platform_subscriptions.updated_at+interval '1 microsecond')`,
       [c, input.planId, input.kind, expires],
     );
     // Require fresh logins after changing entitlements, even for previously expired accounts.

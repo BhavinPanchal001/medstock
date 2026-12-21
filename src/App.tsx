@@ -1,6 +1,7 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { BrowserRouter, useLocation } from "react-router-dom";
-import { Toaster } from "sonner";
+import { leaveAdministration } from "@/services/platformApi";
+import { toast, Toaster } from "sonner";
 import { AppLayout } from "@/layouts/AppLayout";
 import { LoginSetupPage } from "@/pages/LoginSetupPage";
 import { AppRoutes } from "@/routes/AppRoutes";
@@ -14,10 +15,13 @@ function Application() {
   const location = useLocation();
   const isLoggedIn = usePharmacyStore((s) => s.isLoggedIn);
   const loading = usePharmacyStore((s) => s.loading);
-  if (
-    location.pathname === "/super-admin" ||
-    location.pathname.startsWith("/super-admin/")
-  )
+  const adminRoute = location.pathname === "/super-admin" ||
+    location.pathname.startsWith("/super-admin/");
+  useEffect(() => {
+    if (!adminRoute) void leaveAdministration().catch(() =>
+      toast.warning("Signed out locally. Server sign-out could not be confirmed."));
+  }, [adminRoute]);
+  if (adminRoute)
     return (
       <Suspense fallback={<div className="p-8">Loading administration…</div>}>
         <SuperAdminPage />
