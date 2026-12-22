@@ -1,7 +1,7 @@
 import { createConnection, isIP } from 'node:net';
 import { z } from 'zod';
 import { check, Problem } from './db.ts';
-import { escPos, type Receipt } from '../../src/utils/receipt.ts';
+import { escPos, type Receipt } from './receipt.ts';
 
 export const printJob = z.union([
   z.strictObject({ invoiceId: z.string().min(1).max(90) }),
