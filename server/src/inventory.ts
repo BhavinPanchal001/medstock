@@ -95,7 +95,9 @@ type Reason = {
 export async function move(db: Db, b: Batch, sectionCode: string, delta: number, reason: Reason) {
   check(!b.returnedToSupplier, 'Batch has been returned to supplier', 409);
   const loc = await location(db, b.id, sectionCode);
-  if (!loc) await shelf(db, sectionCode);
+  // Imported stock can be sold or moved before a physical shelf is chosen.
+  if (!loc && !(reason.type === 'opening' && sectionCode === 'UNASSIGNED'))
+    await shelf(db, sectionCode);
   const next = integer((loc?.quantityBaseUnits ?? 0) + delta);
   check(next >= 0, 'Insufficient stock at ' + sectionCode, 409);
   const info = { storeId: 'store', batchId: b.id, medicineId: b.medicineId, sectionCode };

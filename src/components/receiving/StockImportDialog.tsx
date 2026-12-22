@@ -59,16 +59,16 @@ export function StockImportDialog({ onClose }: { onClose: () => void }) {
         <div className="space-y-2">
           <h3 className="font-semibold">Before you import</h3>
           <p>Sign in as the owner or with Adjust Stock permission. Enter categories and manufacturers directly in Excel. A blank category becomes Other.</p>
-          <p>Adding opening stock? Copy an existing code from Available shelf sections below. Catalogue-only items need no shelf.</p>
+          <p>Shelf section is optional. Blank shelves keep opening stock sellable under UNASSIGNED. To assign it later, open Stock → medicine → Move to shelf and choose the destination and quantity.</p>
           <details className="rounded-lg border border-slate-200 p-3">
             <summary className="cursor-pointer font-semibold text-teal-700">Step-by-step setup and Excel rules</summary>
             <ol className="mt-2 list-decimal space-y-2 pl-5">
               <li>For staff access, the owner opens Staff &amp; Permissions and finds the staff member. If Adjust Stock has no check mark, select it once. The staff member must sign in again after a permission change.</li>
-              <li>If the section is missing, close this window. Go to Manage Racks → Create rack. Enter a unique rack code (1–8 letters or digits), rack name, shelves and sections per shelf. Select Save Rack, then return to Stock → Import Excel and check the section code.</li>
+              <li>If the section is missing, leave it blank or close this window. Go to Manage Racks → Create rack. Enter a unique rack code (1–8 letters or digits), rack name, shelves and sections per shelf. Select Save Rack, then return to Stock → Import Excel and check the section code.</li>
               <li>Download the starter workbook. Keep the Items sheet and row 1 headers. Start in row 2 with one new medicine per row. Use values only, up to 1,000 rows and 5 MB per .xlsx file.</li>
               <li>Fill Medicine name, Manufacturer, Form, Stock unit, Pack label and Prescription category (OTC, H or H1). Check Stock first. The same name, manufacturer, strength and form cannot repeat. Use a unique barcode if provided. Format barcode, HSN and batch number as text to keep leading zeros.</li>
               <li>Check Units per pack and Packs per box before adding stock. Both default to 1 and cannot change after receipt. Allow loose sales defaults to Yes. Choose No for whole packs only. Enter GST as a number (5 for 5%). GST and Low stock level default to 0.</li>
-              <li>For zero stock leave columns P–W blank. Otherwise enter batch number, expiry (YYYY-MM or YYYY-MM-DD), shelf section, opening quantity in whole stock units, MRP and selling price in rupees per pack. Two strips of 10 tablets mean 20 tablets. Selling price cannot exceed MRP. Cost per pack and manufacturing date (YYYY-MM-DD) are optional.</li>
+              <li>For zero stock leave batch, dates, shelf, quantity and prices blank. Otherwise enter batch number, expiry (YYYY-MM or YYYY-MM-DD), opening quantity in whole stock units, MRP and selling price in rupees per pack. Two strips of 10 tablets mean 20 tablets. Selling price cannot exceed MRP. Purchase price per pack (also accepted as Cost per pack) and manufacturing date (YYYY-MM-DD) are optional.</li>
               <li>Choose the workbook, expand each medicine and stock entry to check the values, then fix any errors in Excel and choose the file again. If a save is uncertain, retry with the identical file. After success, verify the balances in Stock. For an existing item, open it in Stock and select Add opening stock for another batch.</li>
             </ol>
           </details>

@@ -80,7 +80,7 @@ export function stockImportConflicts(snapshot: PharmacyDatabaseSnapshot, entries
     if (barcodeRow !== undefined) problems.push('This barcode also appears on row ' + barcodeRow + '.');
     if (savedKeys.has(key)) problems.push('This medicine already exists in Stock.');
     if (savedBarcodes.has(barcode)) problems.push('This barcode is already in use.');
-    if (opening && !shelves.has(opening.sectionCode)) problems.push('Unknown shelf section ' + opening.sectionCode + '.');
+    if (opening && opening.sectionCode !== 'UNASSIGNED' && !shelves.has(opening.sectionCode)) problems.push('Unknown shelf section ' + opening.sectionCode + '.');
 
     if (firstRow === undefined) keyRows.set(key, row);
     if (barcode && barcodeRow === undefined) barcodeRows.set(barcode, row);
@@ -175,7 +175,7 @@ export function parseStockImportRow(row: number, cells: StockImportCells, initia
   let opening: StockImportEntry['opening'];
   if (hasBatch || quantity > 0) {
     const batchNumber = readText('batchNumber', true, true);
-    const sectionCode = readText('sectionCode', true).toUpperCase();
+    const sectionCode = readText('sectionCode').toUpperCase() || 'UNASSIGNED';
     const expiry = parseDate(cells.expiry, true);
     const manufacture = parseDate(cells.manufactured, false);
     if (!expiry) errors.push('Expiry must be an Excel date or use YYYY-MM-DD or YYYY-MM.');

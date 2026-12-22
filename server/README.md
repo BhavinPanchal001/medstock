@@ -124,3 +124,107 @@ The production browser tests make all business changes through rendered controls
 For the independent OCI filesystem check run bash test/oci-smoke.sh in this directory after npm ci. It needs a fresh loopback cluster with CREATEDB, PostgreSQL clients, Linux user namespaces, chroot, curl, skopeo and umoci. Use NODE_OCI for an existing local node:24-bookworm-slim image directory tagged base. Otherwise the script retrieves the base image. It verifies the Dockerfile checksum and assembles its steps into an OCI image, unpacks it and starts the entrypoint twice as uid 1000. This method does not exercise Docker's build engine, cgroups or container networking. The normal image build command from the project root is docker build -f server/Dockerfile -t medstock-local server. Only use disposable runtime configuration and database connections for tests.
 
 Run node test/tables.mjs from server with the same disposable test settings for the two local supplier table layouts. It checks the single-row quantity, batch, prices, review draft, discard and an inconsistent amount. No cloud provider is invoked. When EVIDENCE_DIR is set, npm test also saves api-routes.txt containing the observed request methods, normalized paths and statuses for the API tests.
+
+## Multi-store SaaS foundation
+
+The existing store remains in its original schema (store code `main`); existing
+phone/password logins and pre-upgrade sessions continue working. Each new store
+has an independent PostgreSQL schema, including staff, credentials, sessions,
+medicines, stock movements, racks, customers, bills, suppliers, payments and
+invoice counters. Every authenticated operation selects exactly one schema from
+the validated session's store code; a token is hashed in full, including its
+store prefix. No request header or entity ID can independently select a tenant.
+The original per-schema `storeId: "store"` is a local record identifier, not an
+authorization boundary. Do not combine independent tenant exports on that field.
+
+### Operator onboarding (not a public signup)
+
+Run from `server` using a trusted operator environment with the database URI.
+Set `NEW_OWNER_PHONE`, `NEW_OWNER_PASSWORD` (at least 12 characters), and optionally
+`NEW_OWNER_NAME` as secured runtime variables; never commit them or put passwords
+on the command line. Create a tenant with a unique lowercase store code:
+
+    npm run tenant:manage -- create sunrise-medical "Sunrise Medical"
+    npm run tenant:manage -- list
+    npm run tenant:manage -- suspend sunrise-medical
+    npm run tenant:manage -- resume sunrise-medical
+
+Creation is atomic; duplicate codes are rejected without restoring or copying
+other stores' data. Suspension revokes sessions; resume requires a fresh login.
+The original `main` store cannot be suspended through this command. The owner
+uses their supplied code and credentials on the shared login page. Staff are
+managed by that store's owner from the existing Settings module.
+
+Migrations are applied to the existing schema and each registered tenant,
+including suspended tenants. Take a tested database backup before upgrading
+the hosted API. Use the same database connection/default schema as before
+and deploy the API before publishing the SaaS frontend. Do not run the old
+single-store API against new tenants. Use the Super Admin dashboard for subscriptions. The operator CLI remains
+available for recovery and legacy provisioning.
+The shared app database role can access all schemas; protect its credentials
+and do not give customers direct database access.
+
+Integration test: run `TEST_DATABASE_URL=... node --test test/tenants.test.ts`
+against a disposable PostgreSQL database, never a live customer database.
+
+## Super Admin web portal
+
+The platform administrator is separate from pharmacy staff. Configure
+`SUPER_ADMIN_EMAIL` and a unique `SUPER_ADMIN_PASSWORD` (16–128 characters)
+as protected API runtime environment variables. The first API startup
+initializes the singleton administrator with a salted password hash. There is
+no default password and no public registration route. Setting these
+variables again does not overwrite an existing administrator. To explicitly
+rotate/reset administrator credentials, run `npm run platform:reset-admin`
+in the trusted operator environment with the new protected variables. This
+revokes all platform sessions. Never commit credentials or expose them in
+frontend build variables.
+
+Open `/medstock/super-admin` on the web application (or use the Super Admin
+sign-in link on the store login page). The portal includes:
+
+- Separate, eight-hour platform sessions; pharmacy staff tokens cannot access
+  platform endpoints and platform tokens cannot access pharmacy APIs.
+- Configurable plans (name, INR price, access-period days, trial days, active
+  status); no prices are hard-coded. Inactive plans cannot be assigned to
+  new accounts, but existing access periods are not changed.
+- Store onboarding with an initial owner, unique store code, plan and initial
+  trial or paid period. Database provisioning, owner, subscription and audit
+  commit atomically. Private pharmacy business records are not exposed to
+  platform administrators; directory shows store/contact and aggregate counts.
+- Suspension revokes staff sessions; reactivation does not override an
+  expired subscription. Subscription expiry is enforced on every tenant API
+  request and sign-in. To renew, select a plan, trial/paid status and inclusive
+  India expiry date. Renewal requires staff to sign in again. Include the
+  version from the store directory in PUT /platform/stores/:code/subscription
+  (null for an unassigned legacy store). A stale version returns 409. Reload
+  and review the current dates before submitting again. A zero-day trial plan
+  only accepts paid subscriptions.
+- Leaving the administration area for the store clears the tab's admin session
+  and requests server logout. Sign out explicitly before handing over a device.
+- A store marked Store data unavailable needs operator review. Check its
+  database schema and server logs. Other directory entries remain available.
+- Manual payment recording in paise, method, date and per-store unique
+  transaction/receipt reference. Recording a payment does not charge a
+  customer or renew access. Renew access separately after payment verification.
+  Payment totals represent receipts recorded by the operator, not bank-verified
+  revenue. Payments and activity each load 100 rows at a time. Use Load older
+  payments or Load older activity to view earlier entries. The API returns
+  morePayments and moreActivity on /platform/overview. For the next page,
+  GET /platform/history/payments or /platform/history/activity with the last
+  visible id in the before query parameter. Responses contain rows and more.
+- The original `main` store remains protected and legacy CLI-provisioned stores
+  without a subscription retain access until an operator assigns one.
+  Existing inventory and billing behavior remain unchanged.
+
+Deployment order: back up the database, configure protected runtime bootstrap
+variables, deploy/migrate the API first, then publish the matching frontend.
+Verify two synthetic stores, expiry, role separation and admin login before
+customer rollout. No public signup, online payment gateway, recurring
+autopay, tax invoicing for subscriptions, usage quotas or MFA are included.
+Run `TEST_DATABASE_URL=... BROWSER_BIN=... node --test test/platform.test.ts`
+in a disposable PostgreSQL database after building the React frontend.
+
+## Deferred shelf assignment
+
+Both Purchase price per pack and Cost per pack are accepted as alternative headers. Leave Shelf section blank for sellable UNASSIGNED stock. Enter individual units. Use Stock → medicine → Move to shelf → Move → Confirm Move to assign a physical shelf later. Run node test/excel.mjs with TEST_IMPORT_TEMPLATE pointing to an optional blank revised workbook.

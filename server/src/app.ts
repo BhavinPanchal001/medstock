@@ -1,4 +1,6 @@
+import { networkPrinter, printJob, sendReceipt } from './printer.ts';
 import express, { type Request, type ErrorRequestHandler } from 'express';
+import { platformRouter } from './platform.ts';
 import { rateLimit } from 'express-rate-limit';
 import { randomUUID } from 'node:crypto';
 import type pg from 'pg';
@@ -10,13 +12,22 @@ import {
   list,
   one,
   save,
-  transaction,
+  tenantTransaction,
   type Db,
   type Tables,
   type Store,
   type Table,
 } from './db.ts';
-import { actor, digest, editStaff, permit, sessionKey, signIn, type Permission } from './auth.ts';
+import {
+  actor,
+  digest,
+  editStaff,
+  permit,
+  sessionKey,
+  sessionStore,
+  signIn,
+  type Permission,
+} from './auth.ts';
 import * as s from './schema.ts';
 import * as stock from './inventory.ts';
 import * as bills from './invoices.ts';
@@ -56,6 +67,7 @@ export function createApp(pool: pg.Pool) {
   const api = express.Router();
   app.use('/api', api);
   api.use(express.json({ limit: '3mb' }));
+  api.use('/platform', platformRouter(pool));
   api.post(
     '/auth/login',
     rateLimit({ windowMs: 60000, limit: 30, standardHeaders: true, legacyHeaders: false }),
@@ -67,7 +79,7 @@ export function createApp(pool: pg.Pool) {
     '/purchase-bill/gemini',
     rateLimit({ windowMs: 60000, limit: 10 }),
     async (req, _res, next) => {
-      await transaction(pool, false, async (db) =>
+      await tenantTransaction(pool, false, sessionStore(req.get('Authorization')), async (db) =>
         permit(await actor(db, req.get('Authorization')), 'purchases'),
       );
       check(process.env.GEMINI_API_KEY, 'Gemini scanning disabled', 503);
@@ -82,6 +94,22 @@ export function createApp(pool: pg.Pool) {
       );
     },
   );
+  api.post('/printer/print', rateLimit({ windowMs: 60000, limit: 60 }), async (req, res) => {
+    const code = sessionStore(req.get('Authorization'));
+    const receipt = await tenantTransaction(pool, false, code, async (db) => {
+      const user = await actor(db, req.get('Authorization'));
+      const job = printJob.parse(req.body);
+      const { profile, settings } = await store(db, false);
+      if ('invoiceId' in job) {
+        permit(user, 'billing', 'reports');
+        return { profile, settings, invoice: await one(db, 'sales', s.id.parse(job.invoiceId)) };
+      }
+      permit(user, 'staffSettings');
+      return { profile, settings: { ...settings, thermalPaperWidth: job.testWidth } };
+    });
+    await sendReceipt(receipt, code);
+    res.json({ ok: true });
+  });
   function route(
     method: 'get' | 'post' | 'put' | 'delete',
     path: string,
@@ -90,46 +118,51 @@ export function createApp(pool: pg.Pool) {
   ) {
     api[method](path, async (req, res) => {
       const write = method !== 'get';
-      const result = await transaction(pool, write, async (db) => {
-        // Serialize writers for this store before any balance, stock or counter reads.
-        const shop = await store(db, write);
-        const user = await actor(db, req.get('Authorization'));
-        if (permissions.length) permit(user, ...permissions);
-        const id = req.params.id ? s.id.parse(req.params.id) : '';
-        const key = write && path !== '/auth/logout' ? req.get('Idempotency-Key') : undefined;
-        let fingerprint = '';
-        if (key) {
-          s.required.max(128).parse(key);
-          fingerprint = digest(JSON.stringify([method, req.path, req.body]));
-          const {
-            rows: [previous],
-          } = await db.query('SELECT fingerprint,result FROM requests WHERE staff_id=$1 AND key=$2', [
-            user.id,
-            key,
-          ]);
-          if (previous) {
-            check(previous.fingerprint === fingerprint, 'Key used with a different request', 409);
-            return previous.result;
-          }
-        }
-        const data = await action({ db, user, shop, req, id, body: req.body });
-        if (write) {
-          const entity = data && typeof data === 'object' && 'id' in data ? data.id : id || null;
-          await db.query('INSERT INTO audit(staff_id,path,entity_id) VALUES ($1,$2,$3)', [
-            user.id,
-            method + ' ' + path,
-            entity,
-          ]);
-          if (key)
-            await db.query('INSERT INTO requests VALUES ($1,$2,$3,$4,now())', [
+      const result = await tenantTransaction(
+        pool,
+        write,
+        sessionStore(req.get('Authorization')),
+        async (db) => {
+          // Serialize writers for this store before any balance, stock or counter reads.
+          const shop = await store(db, write);
+          const user = await actor(db, req.get('Authorization'));
+          if (permissions.length) permit(user, ...permissions);
+          const id = req.params.id ? s.id.parse(req.params.id) : '';
+          const key = write && path !== '/auth/logout' ? req.get('Idempotency-Key') : undefined;
+          let fingerprint = '';
+          if (key) {
+            s.required.max(128).parse(key);
+            fingerprint = digest(JSON.stringify([method, req.path, req.body]));
+            const {
+              rows: [previous],
+            } = await db.query('SELECT fingerprint,result FROM requests WHERE staff_id=$1 AND key=$2', [
               user.id,
               key,
-              fingerprint,
-              JSON.stringify(data),
             ]);
-        }
-        return data;
-      });
+            if (previous) {
+              check(previous.fingerprint === fingerprint, 'Key used with a different request', 409);
+              return previous.result;
+            }
+          }
+          const data = await action({ db, user, shop, req, id, body: req.body });
+          if (write) {
+            const entity = data && typeof data === 'object' && 'id' in data ? data.id : id || null;
+            await db.query('INSERT INTO audit(staff_id,path,entity_id) VALUES ($1,$2,$3)', [
+              user.id,
+              method + ' ' + path,
+              entity,
+            ]);
+            if (key)
+              await db.query('INSERT INTO requests VALUES ($1,$2,$3,$4,now())', [
+                user.id,
+                key,
+                fingerprint,
+                JSON.stringify(data),
+              ]);
+          }
+          return data;
+        },
+      );
       res.json(result);
     });
   }
@@ -141,6 +174,9 @@ export function createApp(pool: pg.Pool) {
     await db.query('DELETE FROM sessions WHERE digest=$1', [sessionKey(req.get('Authorization'))]);
     return { ok: true };
   });
+  get('/printer', ['staffSettings'], ({ req }) => ({
+    target: networkPrinter(sessionStore(req.get('Authorization'))),
+  }));
   get('/store', [], ({ shop }) => shop.profile);
   get('/settings', [], ({ shop }) => shop.settings);
   put('/store', ['staffSettings'], async ({ db, body }) => {

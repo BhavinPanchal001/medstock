@@ -4,6 +4,7 @@ const base = (import.meta.env.VITE_API_URL || '/api').replace(/\/+$/, '');
 const sessionKey = 'medstock.session.' + base;
 export const session = () => sessionStorage.getItem(sessionKey);
 export function setSession(value?: string) {
+  if (session() !== (value ?? null)) window.dispatchEvent(new Event('medstock-session-change'));
   if (value) sessionStorage.setItem(sessionKey, value);
   else sessionStorage.removeItem(sessionKey);
 }

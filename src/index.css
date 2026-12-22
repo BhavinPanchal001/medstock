@@ -87,23 +87,26 @@
     @apply block text-xs text-slate-500;
   }
 }
-#counter-receipt {
-  display: none;
+.thermal-paper {
+  box-sizing: border-box;
+  width: 80mm;
+  padding: 3mm;
+  font: 9.35px/1.45 monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: white !important;
+  color: black !important;
 }
+.thermal-paper[data-width='58mm'] {
+  width: 58mm;
+  font-size: 10px;
+}
+#counter-receipt { display: none; }
 @media print {
   body:has(#counter-receipt) > :not(#counter-receipt) {
     display: none !important;
   }
-  #counter-receipt {
-    display: block;
-    color: black;
-    background: white;
-    font: 12px/1.5 sans-serif;
-  }
-  #counter-receipt h3 {
-    font-weight: bold;
-    margin-top: 10px;
-  }
+  #counter-receipt { display: block; margin: 0; }
 }
 
 /* Dark Mode Palette Overrides */

@@ -1097,8 +1097,7 @@ export function BillingPage() {
               </div>
             </div>
             <p className="text-[11px] font-semibold text-[#D97706]">
-              Browser print preview only. No physical thermal printer or payment
-              gateway connected.
+              Print uses the printer selected in Settings. No payment gateway connected.
             </p>
             <div className="flex justify-end gap-2 no-print">
               <Link

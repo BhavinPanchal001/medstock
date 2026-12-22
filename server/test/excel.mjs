@@ -154,6 +154,7 @@ try {
     ['wrong sheet', make([mini], header, 'Sheet1'), /worksheet named Items/],
     ['missing header', make([mini], header.slice(0, 6)), /required headers/],
     ['duplicate header', make([mini], [...header, header[0]]), /more than once/],
+    ['duplicate cost alias', make([mini], [...header,'Purchase price per pack']), /more than once/],
     ['unknown header', make([mini], [...header, 'Extra']), /Unrecognized/],
     ['corrupt', Buffer.from('broken'), /could not be read/],
     ['oversize', Buffer.alloc(5242881), /5 MB/],
@@ -321,6 +322,43 @@ try {
   assert.equal((await read('movements')).length, 4);
   assert.equal((await read('medicines')).length, 1005);
   console.log('PASS lost response after commit, retry saved exactly once');
+  // Exercise the customer layout with a synthetic row. Never commit customer files.
+  const revised = process.env.TEST_IMPORT_TEMPLATE
+    ? x.read(readFileSync(process.env.TEST_IMPORT_TEMPLATE))
+    : x.read(template);
+  const items = revised.Sheets.Items;
+  if (!process.env.TEST_IMPORT_TEMPLATE) items.W1.v = 'Purchase price per pack';
+  const labels = x.utils.sheet_to_json(items,{header:1})[0];
+  assert(labels.includes('Purchase price per pack'));
+  const imported = [...full];
+  imported[0] = 'QA Deferred Shelf';
+  imported[10] = '007733';
+  imported[18] = null;
+  const values = labels.map(label => imported[header.indexOf(label==='Purchase price per pack'?'Cost per pack':label)]);
+  x.utils.sheet_add_aoa(items,[values],{origin:'A2'});
+  await click('Import Excel');
+  await upload(x.write(revised,{type:'buffer',bookType:'xlsx'}));
+  await page.locator('table[aria-label="Excel import preview"]').getByText(/UNASSIGNED/).waitFor();
+  await confirm(1);
+  await page.reload();
+  await page.getByPlaceholder('Name, strength or barcode').fill('QA Deferred Shelf');
+  await page.getByRole('link',{name:/QA Deferred Shelf/}).click();
+  await page.getByText('Move to shelf',{exact:true}).first().click();
+  const med = (await read('medicines')).find(m=>m.brandName===imported[0]);
+  const batch = (await read('batches')).find(b=>b.medicineId===med.id);
+  assert.equal(batch.purchaseRatePaisePerPack,11118);
+  const balance = async () => (await read('locations')).filter(l=>l.batchId===batch.id && l.quantityBaseUnits>0)
+    .map(l=>[l.sectionCode,l.quantityBaseUnits]);
+  assert.deepEqual(await balance(),[['UNASSIGNED',20]]);
+  await click('Move');
+  const [transfer]=await Promise.all([
+    page.waitForResponse(r=>r.url().endsWith('/api/stock/transfer') && r.request().method()==='POST'),
+    click('Confirm Move'),
+  ]);
+  assert.equal(transfer.status(),200);
+  await page.reload();
+  assert.deepEqual(await balance(),[['A-01-01',20]]);
+  console.log('PASS purchase price, blank shelf, 20 tablets assigned after import with balance preserved');
   assert.deepEqual(errors, []);
   assert.deepEqual(external, []);
 } finally {

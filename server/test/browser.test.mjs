@@ -546,11 +546,25 @@ test(
       assert(await page.locator('html.dark').count());
       await click('Light mode');
       assert.equal(await page.locator('html.dark').count(), 0);
-      await click('Test Printer (Demo)');
-      await visible('Thermal printer integration');
+      await field(/58mm/).check();
+      await page.evaluate(() => {
+        window.print = () => {
+          const paper = document.querySelector('#counter-receipt');
+          window.testReceipt = [paper.dataset.width, paper.textContent];
+        };
+      });
+      await click('Test print');
+      const [width, text] = await page.evaluate(() => window.testReceipt);
+      assert.equal(width, '58mm');
+      assert(text.includes('TEST PRINT - NOT A SALE') && !text.includes('GST included'));
+      assert(text.split('\n').every((line) => line.length <= 32));
+      assert.equal(await page.locator('#counter-receipt').count(), 0);
       await click('Backup Data (Demo)');
       await visible('Backups are managed');
       assert.deepEqual(await read('SELECT id FROM audit'), before);
+      await observe('/settings', () => click('Save paper width'), 'PUT');
+      await visit('settings');
+      assert(await field(/58mm/).isChecked());
       const ownerTab = page;
       await login(clerk.phone);
       const previousClerk = page;
@@ -819,6 +833,7 @@ test(
         await page.evaluate(() => document.body.append(window.copy));
         await page.emulateMedia({ media: 'print' });
         assert(await page.locator('#counter-receipt').isVisible());
+        assert.equal(await page.locator('#counter-receipt').getAttribute('data-width'), '58mm');
         assert(!(await page.locator('main').isVisible()));
         await page.pdf({ path: resolve(out, 'reprint.pdf'), width: '80mm', height: '145mm' });
         await page.emulateMedia({ media: 'screen' });

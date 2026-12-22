@@ -16,3 +16,12 @@ See [workflow coverage](COVERAGE.md) and [API and browser verification](server/R
 Login and session restoration hydrate the store from the authenticated workspace and personal drafts. The client keeps its token and opaque retry identifiers in session storage. Writes refresh the workspace. A different till sees other staff changes on reload. A saved held bill survives sign-in, while an unheld cart remains local to the open app. Store information is edited in Settings after authentication. The legacy reset only removes the browser demo key.
 
 Local English OCR uses assets copied from locked npm packages by the build and development scripts. Serve the generated ocr directory beside the application under its configured base path. Service workers exclude OCR assets from precaching. Gemini requests use the authenticated API and require a separately configured server-side key. Review scan results before confirming a receipt.
+
+## Thermal receipts
+
+In Store Settings → Thermal printer, select 58 mm (32 columns) or 80 mm (48 columns). Test print uses sample data and the selected width without posting a sale. Save paper width updates the store for billing and reprints. Other tills pick up changes on refresh.
+
+- Browser printing is the default. Select the matching roll size, no margins, no headers or footers and 100% scale in the system dialog. Use this option for non-ASCII text, including Gujarati, and devices managed by the OS print driver.
+- Direct printing requires an ESC/POS printer. On HTTPS or localhost use a supported browser to select a USB printer, Bluetooth LE printer or serial port (including paired Bluetooth COM ports). Match the baud rate for serial. Device connections last for this tab session. Reconnect after reloading. Disconnect switches back to browser printing.
+- For LAN printing configure the API server per store. For store code store-a use MEDSTOCK_PRINTER_STORE_A_IP and optionally MEDSTOCK_PRINTER_STORE_A_PORT (default 9100). Use uppercase codes with hyphens replaced by underscores. No default printer is shared. Restart the API and select Network on the till. The API server must reach the printer over a trusted private network. Raw printer traffic is unencrypted. The destination is fixed by server configuration. Choose the connection again after switching accounts or reloading.
+- A successful transfer confirms that data was sent. Check the printer before retrying a failed job. Reprint from Sales to avoid entering the sale twice.
