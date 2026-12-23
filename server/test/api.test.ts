@@ -488,7 +488,7 @@ test(
         },
         { base, token },
       );
-    assert.deepEqual(await upload(), { status: 200, data: scan });
+    assert.equal((await upload()).status, 422);
     code = 429;
     assert.equal((await upload()).status, 429);
     assert.equal(provider.mock.callCount(), 2);

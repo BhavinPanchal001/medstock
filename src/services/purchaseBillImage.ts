@@ -100,31 +100,36 @@ function rotateForScan(source: HTMLCanvasElement, angle: number, maxDimension: n
   return canvas;
 }
 
-export async function recognizeBill(canvas: HTMLCanvasElement, autoOrient: boolean, readOriginal?: () => Promise<HTMLCanvasElement>) {
+// Detect printed headings locally, before the user makes a crop or approves an upload.
+export async function billOrientation(canvas: HTMLCanvasElement) {
+  const { createWorker, PSM } = await import('tesseract.js');
+  const worker = await createWorker('eng',1,ocrPaths);
+  let rotation = 0;
+  let bestScore = 0;
+  try {
+    await worker.setParameters({ tessedit_pageseg_mode: PSM.SPARSE_TEXT });
+    for (const angle of [0, -90, 90, 180]) {
+      const { data } = await worker.recognize(rotateForScan(canvas, angle, 1200));
+      const headings = data.text.match(/\b(?:invoice|bill|mrp|batch|qty|exp|rate|hsn|taxable|gst|supplier|product|amount|total)\b/gi);
+      const score = scorePurchaseBill(data.text) + (headings?.length ?? 0) * 2;
+      if (score > bestScore) {
+        bestScore = score;
+        rotation = angle;
+      }
+      if (score >= 10) break;
+    }
+    return bestScore >= 4 ? rotation : 0;
+  } finally {
+    await worker.terminate();
+  }
+}
+
+export async function recognizeBill(upright: HTMLCanvasElement, readOriginal?: () => Promise<HTMLCanvasElement>) {
   const { createWorker, PSM } = await import('tesseract.js');
   const worker = await createWorker('eng',1,ocrPaths);
   try {
-    let rotation = 0;
-    const passes = new Map<number, string>();
-    if (autoOrient) {
-      await worker.setParameters({ tessedit_pageseg_mode: PSM.SPARSE_TEXT });
-      let bestScore = 0;
-      for (const angle of [0, -90, 90, 180]) {
-        const { data } = await worker.recognize(rotateForScan(canvas, angle, 1200));
-        passes.set(angle, data.text);
-        const score = scorePurchaseBill(data.text);
-        if (score > bestScore) {
-          bestScore = score;
-          rotation = angle;
-        }
-        const pilot = parsePurchaseBillText(data.text);
-        if (pilot.supplier && (pilot.invoice || pilot.lines.length >= 2)) break;
-      }
-    }
-
-    const upright = rotation === 0 ? canvas : rotateForScan(canvas, rotation, 3600);
     let best = '';
-    const headerReads = [parsePurchaseBillText(passes.get(rotation) ?? '')];
+    const headerReads: ReturnType<typeof parsePurchaseBillText>[] = [];
     for (const mode of [PSM.SINGLE_BLOCK, PSM.AUTO]) {
       await worker.setParameters({ tessedit_pageseg_mode: mode, preserve_interword_spaces: '1' });
       const image = mode === PSM.AUTO ? flattenBillLighting(upright) : upright;
@@ -133,20 +138,20 @@ export async function recognizeBill(canvas: HTMLCanvasElement, autoOrient: boole
       headerReads.push(parsePurchaseBillText(data.text));
     }
     const bill = parsePurchaseBillText(best);
-    const parita = headerReads.some((read) => read.supplier === 'Parita Distributors');
+    const parita = headerReads.some((read) => read.supplier === 'Parita Distributors') || /new\s*mrp|DB-T\//i.test(best);
     if (parita || (bill.lines.length && (!bill.date || !bill.invoice || !bill.total))) {
       await worker.setParameters({ tessedit_pageseg_mode: PSM.SPARSE_TEXT });
       const { data } = await worker.recognize(upright, { rotateAuto: !parita }, { blocks: parita });
       headerReads.push(parsePurchaseBillText(data.text));
       const table = parita && data.blocks ? locateParitaTable(upright, data.blocks) : undefined;
       if (table && table.rows >= bill.lines.length) {
-        const original = readOriginal ? rotateForScan(await readOriginal(), rotation, 4000) : upright;
+        const original = readOriginal ? await readOriginal() : upright;
         const batchBlocks = original.width > upright.width
           ? (await worker.recognize(original, {}, { blocks: true })).data.blocks
           : data.blocks;
         const batches = readParitaBatches(original, batchBlocks ?? [], table.corners, table.rows);
         const lines = await readPurchaseTable(worker, straightenBill(upright, table.corners, table.rows), 'parita', table.rows);
-        lines.forEach((line, index) => { line.batch = batches[index] || line.batch; });
+        lines.forEach((line, index) => { line.batch ||= batches[index]; });
         const completeRows = (rows: typeof lines) => rows.filter((row) =>
           row.description && row.batch && row.expiry && row.rate && row.mrp && row.paid).length;
         if (completeRows(lines) > completeRows(bill.lines) && completeRows(lines) >= Math.ceil(lines.length / 2)) {
@@ -161,7 +166,7 @@ export async function recognizeBill(canvas: HTMLCanvasElement, autoOrient: boole
         .map((read) => read[field]).filter(Boolean))];
       if (values.length === 1) bill[field] = values[0];
     }
-    return { text: best, bill, rotation };
+    return { text: best, bill };
   } finally {
     await worker.terminate();
   }

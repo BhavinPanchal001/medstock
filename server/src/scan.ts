@@ -1,15 +1,19 @@
 import { z } from 'zod';
+import { scanAmount, scanExpiry } from './scanFields.ts';
 
 const freeModel = 'gemini-4-hydrogen';
 export const maxPhotoBytes = 12 * 1024 * 1024;
 export const supportedImages = ['image/jpeg', 'image/png', 'image/webp'];
 
-const text = z.string().trim().max(250);
-const amount = text.transform((value) => (/^\d{1,9}(?:\.\d{1,2})?$/.test(value) ? value : ''));
+const text = z.string().trim().max(250).catch('');
+const numeric = z.union([z.string().trim().max(40), z.number().finite().transform(String)]).catch('');
+const amount = numeric.transform(scanAmount);
 const count = amount.transform((value) =>
   value && Number.isSafeInteger(Number(value)) ? String(Number(value)) : '',
 );
-const percentage = amount.transform((value) => (Number(value) <= 100 ? value : ''));
+const percentage = numeric
+  .transform((value) => scanAmount(value.replace(/\s*%$/, '')))
+  .transform((value) => (Number(value) <= 100 ? value : ''));
 const fullDate = text.transform((value) => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return '';
   const date = new Date(value);
@@ -20,6 +24,7 @@ const billSchema = z.object({
   invoice: text,
   date: fullDate,
   total: amount,
+  printedQuantity: count.optional(),
   printedSubtotal: amount.optional(),
   printedGst: amount.optional(),
   roundOff: text.transform((value) => (/^-?\d{1,9}(?:\.\d{1,2})?$/.test(value) ? value : '')).optional(),
@@ -28,12 +33,14 @@ const billSchema = z.object({
       z.object({
         description: text,
         batch: text,
-        expiry: text.transform((value) => (/^\d{4}-(0[1-9]|1[0-2])$/.test(value) ? value : '')),
+        expiry: text.transform(scanExpiry),
         manufactureDate: fullDate,
         packing: text,
         hsn: text.transform((value) => (/^\d{4,8}$/.test(value) ? value : '')),
         paid: count,
         free: count,
+        printedGross: amount.optional(),
+        printedTaxable: amount.optional(),
         mrp: amount,
         rate: amount,
         gst: percentage,
@@ -54,6 +61,7 @@ const headers = stringFields([
   'invoice',
   'date',
   'total',
+  'printedQuantity',
   'printedSubtotal',
   'printedGst',
   'roundOff',
@@ -73,6 +81,8 @@ const responseSchema = {
         'hsn',
         'paid',
         'free',
+        'printedGross',
+        'printedTaxable',
         'mrp',
         'rate',
         'gst',
@@ -95,6 +105,9 @@ const prompt = [
   'GST is the printed combined line tax percentage. Do not use GST as a discount or infer GST from the medicine.',
   'Return digits with a decimal point for money and tax. Preserve leading zeros in batch codes. Use an empty string for missing, ambiguous, or unreadable values. Do not guess.',
   'For dot-matrix batch codes, compare an ambiguous glyph to the clearly printed digits in the same row before deciding. In particular, compare 5 vs S with the 5 in a visible date, amount, or other part of the batch, and compare 6 vs G with a clearly printed 6. A batch may start with two digits followed by letters.',
+  'Read each column independently even if a neighboring field is illegible. Ignore handwritten ticks. Convert MM/YY into YYYY-MM. Never replace a batch letter with a digit just to make it numeric.',
+  'For Parita the columns after Product are NewMRP, Pack, Qty, FQ, MRP, Batch, Exp., Rate, Disc, Sch, Taxable, GST%, Amount. Use MRP per pack and Rate per billed unit. Disc is a percentage when supported by the printed taxable amount.',
+  'Copy printedQuantity only from a printed total for paid quantity. Copy printedGross from the pre-discount pre-tax line amount and printedTaxable from the discounted pre-tax amount, only if shown. Never use a tax-inclusive total as gross. Leave absent totals blank.',
   'Check the transcription against the image again, especially small characters, prices, quantities, missing rows, and O/0 or I/1 in batches.',
 ].join('\n');
 
@@ -157,7 +170,11 @@ export async function scanBill<T>(
         .join('') ?? '';
     if (interaction.status !== 'completed' || !json)
       return send(502, { error: 'Gemini returned an incomplete scan.' });
-    return send(200, billSchema.parse(JSON.parse(json)));
+    const bill = billSchema.parse(JSON.parse(json));
+    bill.lines = bill.lines.filter((row) => row.description || row.batch || row.hsn);
+    if (!bill.lines.length)
+      return send(422, { error: 'No medicine rows found. Include the table headings and try again.' });
+    return send(200, bill);
   } catch {
     return send(502, {
       error: 'The Gemini scan could not be validated. Try again or use the local scanner.',

@@ -15,7 +15,9 @@ See [workflow coverage](COVERAGE.md) and [API and browser verification](server/R
 
 Login and session restoration hydrate the store from the authenticated workspace and personal drafts. The client keeps its token and opaque retry identifiers in session storage. Writes refresh the workspace. A different till sees other staff changes on reload. A saved held bill survives sign-in, while an unheld cart remains local to the open app. Store information is edited in Settings after authentication. The legacy reset only removes the browser demo key.
 
-Local English OCR uses assets copied from locked npm packages by the build and development scripts. Serve the generated ocr directory beside the application under its configured base path. Service workers exclude OCR assets from precaching. Gemini requests use the authenticated API and require a separately configured server-side key. Review scan results before confirming a receipt.
+Local English OCR uses assets copied from locked npm packages by the build and development scripts. Serve the generated ocr directory beside the application under its configured base path. Service workers exclude OCR assets from precaching. Gemini is the default purchase scanner. It uses the authenticated API and requires a server-side GEMINI_API_KEY. The browser checks orientation locally. Mark the table corners including column headings and check the preview for personal and banking details. Only the confirmation button sends the selected image to Google. Full bill (automatic) and the supplier table modes run locally.
+
+Check missing fields and quantity, rate and total discrepancies in Scanned bill review. Rescan row lets you select one row from the original photo or upload a close-up, preview the result and replace only that row. The original file stays in memory for the current session. Reattach a photo after reloading a draft. Verify the batch, expiry and pack against the physical stock, choose a selling price and assign shelves before confirming a receipt.
 
 ## Thermal receipts
 

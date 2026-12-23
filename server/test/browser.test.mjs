@@ -679,7 +679,9 @@ test(
         mimeType: 'image/png',
         buffer: Buffer.from(png, 'base64'),
       });
+      await btn('Preview Gemini upload').waitFor();
       if (engine === 'chromium') {
+        await choose('Scan mode', /Full bill/);
         await click('Read bill');
         const recognized = field('Recognized text');
         await recognized.waitFor({ timeout: 45000 });
@@ -722,12 +724,36 @@ test(
           steps: [{ type: 'model_output', content: [{ type: 'text', text: JSON.stringify(scan) }] }],
         });
       });
+      scan.lines.push({ ...scan.lines[0], description: 'Other tabs', batch: 'OTHER' });
       await observe('/purchase-bill/gemini', () => click(scanButton));
       assert.equal(provider.mock.callCount(), 1);
-      provider.mock.restore();
-      delete process.env.GEMINI_API_KEY;
       const scanned = await observe('/drafts', () => click('Review extracted fields'));
       await visible('Scanned bill review');
+      await click('Rescan row');
+      const preview = field('Invoice photo preview');
+      await page.waitForFunction(() => document.querySelector('canvas[aria-label="Invoice photo preview"]')?.width === 1000);
+      assert(await btn('Preview Gemini upload').isDisabled());
+      const bounds = await preview.boundingBox();
+      for (const [x,y] of [[.01,.3],[.99,.3],[.99,.75],[.01,.75]])
+        await preview.click({ position: { x: bounds.width*x, y: bounds.height*y } });
+      await click('Preview Gemini upload');
+      await observe('/purchase-bill/gemini', () => click(scanButton));
+      await visible('Select exactly one medicine row');
+      scan.lines.pop();
+      scan.lines[0].expiry = '09/29';
+      scan.lines[0].rate = '₹8.00';
+      scan.lines[0].batch = 'UPDATED';
+      await observe('/purchase-bill/gemini', () => click(scanButton));
+      const updated = await observe('/drafts/' + scanned.id, () => click('Replace this row'), 'PUT');
+      const rescanned = updated.data.payload.scan;
+      assert.equal(rescanned.invoice, scanned.data.payload.scan.invoice);
+      assert.equal(rescanned.lines.length, 2);
+      assert.deepEqual(rescanned.lines[1], scanned.data.payload.scan.lines[1]);
+      assert.equal(rescanned.lines[0].batch, 'UPDATED');
+      assert.equal(rescanned.lines[0].rate, '8.00');
+      assert.equal(rescanned.lines[0].expiry, '2029-09');
+      provider.mock.restore();
+      delete process.env.GEMINI_API_KEY;
       await click('Discard scanned purchase');
       await observe('/drafts/' + scanned.id, () => click('Discard purchase'), 'DELETE');
       assert.equal((await read('SELECT id FROM purchases')).length, 2);

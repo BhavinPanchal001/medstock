@@ -53,7 +53,8 @@ export function locateParitaTable(image: HTMLCanvasElement, blocks: Block[]) {
         for (let x = left + width * .10; x < right - width * .08; x += 3) {
           const y = offset + tilt * (x - center);
           const light = (brightness(x, y - 2) + brightness(x, y + 2)) / 2;
-          score += Math.max(0, light - brightness(x, y) - 12);
+          // Favour a continuous printed rule over a few dark letter strokes.
+          score += Math.min(30, Math.max(0, light - brightness(x, y) - 6));
         }
         if (score > best.score) best = { offset, slope: tilt, score };
       }
@@ -63,27 +64,20 @@ export function locateParitaTable(image: HTMLCanvasElement, blocks: Block[]) {
 
   const headerY = first.y + slope * (center - first.x);
   const top = horizontal(headerY + textHeight * .35, headerY + textHeight * 1.45, slope, .021);
-  if (top.score < width * 3) return;
+  if (top.score < width * 2) return;
   const rules = [top];
   const printedPitch = textHeight * 1.67;
-  let pitch = printedPitch;
+
   while (rules.length <= 80) {
     const prior = rules[rules.length - 1];
-    const next = horizontal(prior.offset + pitch * .77, prior.offset + pitch * 1.27, prior.slope, .015);
-    if (next.score < Math.max(width * 1.8, top.score * .12)) break;
-    pitch = (next.offset - top.offset) / rules.length;
+    // Keep the pitch anchored to the headings so one false row cannot shrink every following row.
+    const next = horizontal(prior.offset + printedPitch * .82, prior.offset + printedPitch * 1.28, prior.slope, .015);
+    if (next.score < Math.max(width * .9, top.score * .12)) break;
+
     rules.push(next);
   }
   const bottom = rules[rules.length - 1];
-  const measuredRows = Math.round((bottom.offset - top.offset) / printedPitch);
-  const amountRows = new Set(words.flatMap((word) => {
-    const x = (word.bbox.x0 + word.bbox.x1) * scale / 2;
-    const y = (word.bbox.y0 + word.bbox.y1) * scale / 2 - ((top.slope + bottom.slope) / 2) * (x - center);
-    if (x < left + width * .91 || x > right || y <= top.offset || y >= bottom.offset ||
-        !/^\W*\d+[.,]\d{2}\W*$/.test(word.text)) return [];
-    return [Math.floor((y - top.offset) * measuredRows / (bottom.offset - top.offset))];
-  }));
-  const rows = amountRows.size === measuredRows || measuredRows === rules.length ? measuredRows : rules.length - 1;
+  const rows = rules.length - 1;
   if (rows < 1 || rows > 80) return;
 
   function edge(expectedX: number) {

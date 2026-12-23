@@ -1,3 +1,5 @@
+import { scanAmount, scanExpiry } from '../../server/src/scanFields.ts';
+
 export interface ScannedPurchaseLine {
   description: string;
   batch: string;
@@ -12,6 +14,8 @@ export interface ScannedPurchaseLine {
   gst: string;
   discount: string;
   discountPercent?: string;
+  printedGross?: string;
+  printedTaxable?: string;
 }
 
 export interface ScannedPurchaseBill {
@@ -20,6 +24,7 @@ export interface ScannedPurchaseBill {
   date: string;
   total: string;
   printedSubtotal?: string;
+  printedQuantity?: string;
   printedGst?: string;
   roundOff?: string;
   excludedLines?: { line: ScannedPurchaseLine; reason: string }[];
@@ -119,28 +124,42 @@ function readParitaLine(raw: string): ScannedPurchaseLine | null {
   const itemCode = raw.match(/^[\s|/"']*(?:[1-9]\d?\s*)?(300\d{4,5})\s*/);
   if (!itemCode) return null;
   const body = raw.slice(itemCode[0].length);
-  const price = body.match(/\b\d+\.\d{2}\b/);
+  const price = body.match(/\b\d+[.,]\d{2}\b/);
   const description = body.slice(0, price?.index).split(/[|{}]/)[0]
     .replace(/\s+\d{2,4}\s+\d{2}\s*\/\s*\d+T\b.*$/i, '')
     .replace(/_/g, ' ').trim().slice(0, 100);
   if (!description) return null;
-  const month = body.match(expiry);
-  const left = price && month ? tokenise(body.slice(price.index! + price[0].length, month.index)) : [];
-  const right = month ? tokenise(body.slice(month.index! + month[0].length)) : [];
-  const packing = left[0] ?? '';
-  const recognizablePacking = /^\d+([X*]\d+|T|ML)$/i.test(packing);
+  // Anchor each side separately. A damaged Exp. cell must not erase the neighbouring columns.
+  const rowText = (price ? body.slice(price.index! + price[0].length) : body)
+    .replace(/\b(\d{1,2})\s*\/\s*(\d{2,4})\b/g, '$1/$2');
+  const fields = tokenise(rowText)
+    .map((value) => /^\d+,\d{2}$/.test(value) ? value.replace(',', '.') : value);
+  const packingIndex = fields.findIndex((field) => /^\d+([X*]\d+|T|ML)$/i.test(field));
+  const left = packingIndex < 0 ? [] : fields.slice(packingIndex);
+  // Decimal quantities and MRPs (such as 10.00) are not month/year tokens.
+  const month = fields.findIndex((field) => /[-/]/.test(field) && !!scanExpiry(field));
+  const tail = fields.slice(-6);
+  const completeTail = tail.length === 6 && money.test(tail[3]) && quantity.test(tail[4]) && money.test(tail[5]);
+  const right = month >= 0 ? fields.slice(month + 1) : completeTail ? tail : [];
+  const batch = month > 0 ? fields[month - 1] : left[4] ?? '';
+  const rate = money.test(right[0] ?? '') ? right[0] : '';
+  const paid = quantity.test(left[1] ?? '') ? String(Number(left[1])) : '';
+  const taxable = money.test(right[3] ?? '') ? right[3] : '';
+  const discount = rate && paid && taxable ? Math.round(Number(rate) * 100) * Number(paid) - Math.round(Number(taxable) * 100) : -1;
   return {
-    ...emptyScannedLine(), description, expiry: month ? expiryMonth(month) : '',
+    ...emptyScannedLine(), description,
+    expiry: month >= 0 ? scanExpiry(fields[month]) : '',
     hsn: itemCode[1].length === 8 ? itemCode[1] : '',
-    batch: /^[A-Z\d-]{5,}$/i.test(left.at(-1) ?? '') ? left.at(-1)! : '',
-    packing: recognizablePacking ? packing : '',
-    paid: recognizablePacking && quantity.test(left[1] ?? '') ? String(Number(left[1])) : '',
-    free: recognizablePacking && quantity.test(left[2] ?? '') ? String(Number(left[2])) : '',
-    mrp: money.test(left.at(-2) ?? '') ? left.at(-2)! : '',
-    rate: money.test(right[0] ?? '') ? right[0] : '',
+    batch: /^[A-Z\d-]{5,}$/i.test(batch) && !scanExpiry(batch) ? batch : '',
+    packing: left[0] ?? '',
+    paid,
+    free: quantity.test(left[2] ?? '') ? String(Number(left[2])) : '',
+    mrp: scanAmount(month > 1 && money.test(fields[month - 2]) ? fields[month - 2] : left[3] ?? ''),
+    rate,
     gst: quantity.test(right[4] ?? '') ? right[4] : '',
-    discount: money.test(right[3] ?? '') && money.test(right[0] ?? '') && quantity.test(left[1] ?? '')
-      ? (Number(right[0]) * Number(left[1]) - Number(right[3])).toFixed(2) : '',
+    discount: discount >= 0 ? (discount / 100).toFixed(2) : '',
+    printedGross: money.test(right[5] ?? '') ? right[5] : '',
+    printedTaxable: taxable,
   };
 }
 

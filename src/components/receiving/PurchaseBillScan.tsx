@@ -2,25 +2,32 @@ import { api } from '@/services/api';
 import { useEffect, useRef, useState } from 'react';
 import { ImagePlus, RotateCcw, RotateCw, Upload } from 'lucide-react';
 import { Button, Input, SelectDropdown } from '@/components/ui/Primitives';
-import { readBillImage, recognizeBill, recognizeBillTable, straightenBill, type ImagePoint } from '@/services/purchaseBillImage';
+import { lineWarnings, quantityWarning } from '@/services/scanReview';
+import { billOrientation, readBillImage, recognizeBill, recognizeBillTable, straightenBill, type ImagePoint } from '@/services/purchaseBillImage';
 import type { PurchaseTableLayout } from '@/services/purchaseBillTable';
 import { parsePurchaseBillText, type ScannedPurchaseBill } from '@/services/purchaseBillText';
 
 const cornerNames = ['top left', 'top right', 'bottom right', 'bottom left'];
 
-export function PurchaseBillScan({ onReview }: { onReview: (bill: ScannedPurchaseBill, photo: string) => void }) {
+export function PurchaseBillScan({ onReview, rowTarget, original }: {
+  onReview: (bill: ScannedPurchaseBill, photo: string, file: File | null) => void;
+  rowTarget?: string;
+  original?: File | null;
+}) {
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [photo, setPhoto] = useState<File | null>(null);
-  const [rotation, setRotation] = useState(0);
+  const [photo, setPhoto] = useState<File | null>(original ?? null);
+  const [rotation, setRotation] = useState<number | null>(null);
+  const [orienting, setOrienting] = useState(Boolean(original));
   const [corners, setCorners] = useState<ImagePoint[]>([]);
   const [source, setSource] = useState<HTMLCanvasElement | null>(null);
   const [text, setText] = useState('');
   const [recognizedBill, setRecognizedBill] = useState<ScannedPurchaseBill | null>(null);
   const [geminiReviewPhoto, setGeminiReviewPhoto] = useState('');
   const [geminiUpload, setGeminiUpload] = useState<{ photo: Blob; preview: string } | null>(null);
-  const [scanMode, setScanMode] = useState<PurchaseTableLayout | 'gemini' | ''>('');
+  const [scanMode, setScanMode] = useState<PurchaseTableLayout | 'gemini' | ''>('gemini');
   const [tableRowCount, setTableRowCount] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [reading, setBusy] = useState(false);
+  const busy = reading || orienting;
   const [error, setError] = useState('');
   const preview = useRef<HTMLCanvasElement>(null);
   const extracted = recognizedBill ?? (text ? parsePurchaseBillText(text) : null);
@@ -32,7 +39,16 @@ export function PurchaseBillScan({ onReview }: { onReview: (bill: ScannedPurchas
   useEffect(() => {
     if (!photo) return;
     let active = true;
-    readBillImage(photo, rotation).then((canvas) => {
+    readBillImage(photo, rotation ?? 0).then(async (canvas) => {
+      if (!active) return;
+      if (rotation === null) {
+        const angle = await billOrientation(canvas).catch(() => 0);
+        if (!active) return;
+        if (angle) {
+          setRotation(angle);
+          return;
+        }
+      }
       if (!active) return;
       setSource(canvas);
       if (preview.current) {
@@ -40,17 +56,24 @@ export function PurchaseBillScan({ onReview }: { onReview: (bill: ScannedPurchas
         preview.current.height = canvas.height;
         preview.current.getContext('2d')?.drawImage(canvas, 0, 0);
       }
-    }).catch(() => { if (active) setError('This photo could not be opened. Choose a JPEG or PNG image.'); });
+      setOrienting(false);
+    }).catch(() => {
+      if (active) {
+        setOrienting(false);
+        setError('This photo could not be opened. Choose a JPEG or PNG image.');
+      }
+    });
     return () => { active = false; };
   }, [photo, rotation]);
 
   function rotate(amount: number) {
+    setOrienting(true);
     setGeminiUpload(null);
     setCorners([]);
     setSource(null);
     setText('');
     setRecognizedBill(null);
-    setRotation((current) => (current + amount + 360) % 360);
+    setRotation((current) => ((current ?? 0) + amount + 360) % 360);
   }
 
   async function scan() {
@@ -70,6 +93,8 @@ export function PurchaseBillScan({ onReview }: { onReview: (bill: ScannedPurchas
         }
         const bill=await api<ScannedPurchaseBill>('/purchase-bill/gemini','POST',geminiUpload.photo);
         if (!Array.isArray(bill.lines)) throw Error('Invalid scan response');
+        if (!bill.lines.length) throw Error('No medicine rows found. Include the table headings and try again.');
+        if (rowTarget && bill.lines.length !== 1) throw Error('Select exactly one medicine row and try again.');
         setRecognizedBill(bill);
         setGeminiReviewPhoto(geminiUpload.preview);
         return;
@@ -85,10 +110,10 @@ export function PurchaseBillScan({ onReview }: { onReview: (bill: ScannedPurchas
         setRecognizedBill({ ...header, supplier, lines });
         return;
       }
-      const recognized = await recognizeBill(straightenBill(source, corners), corners.length === 0,
-        photo && !corners.length ? () => readBillImage(photo, rotation, 4000) : undefined);
+      const recognized = await recognizeBill(straightenBill(source, corners),
+        photo && !corners.length ? () => readBillImage(photo, rotation ?? 0, 4000) : undefined);
       if (!recognized.text.trim()) setError('No text was detected. Try a closer photo with the full bill in view.');
-      if (recognized.rotation) setRotation((current) => (current + recognized.rotation + 360) % 360);
+
       setRecognizedBill(recognized.bill);
       setText(recognized.text);
     } catch (problem) {
@@ -99,8 +124,10 @@ export function PurchaseBillScan({ onReview }: { onReview: (bill: ScannedPurchas
   }
 
   const handleFileSelected = (file: File | null) => {
+    if (!file || file === photo) return;
+    setOrienting(true);
     setPhoto(file);
-    setRotation(0);
+    setRotation(null);
     setCorners([]);
     setSource(null);
     setText('');
@@ -161,6 +188,8 @@ export function PurchaseBillScan({ onReview }: { onReview: (bill: ScannedPurchas
           </Button>
         </div>
       </div>
+      {rowTarget && <p className="text-sm font-medium">Rescanning {rowTarget}. Mark the four corners of just this row clockwise, starting at the top left, or upload a close-up of one row.</p>}
+      {orienting && <p role="status">Checking photo orientation on this device…</p>}
       {photo && (
         <div className="space-y-2">
           <div className="grid gap-2 sm:grid-cols-2">
@@ -172,8 +201,8 @@ export function PurchaseBillScan({ onReview }: { onReview: (bill: ScannedPurchas
                 disabled={busy}
                 wrapperClassName="w-full"
                 options={[
-                  { value: '', label: 'Full bill (automatic)' },
                   { value: 'gemini', label: 'Gemini Hydrogen (cloud scan)' },
+                  { value: '', label: 'Full bill (automatic) · local OCR' },
                   { value: 'parita', label: 'Parita Distributors table' },
                   { value: 'deep', label: 'Deep Distributors table' },
                 ]}
@@ -182,28 +211,27 @@ export function PurchaseBillScan({ onReview }: { onReview: (bill: ScannedPurchas
                   setScanMode(next);
                   setCorners([]);
                   setGeminiUpload(null);
-                  if (useGemini || next === 'gemini') {
-                    setRecognizedBill(null);
-                    setGeminiReviewPhoto('');
-                    setText('');
-                  }
+                  setRecognizedBill(null);
+                  setGeminiReviewPhoto('');
+                  setText('');
                   setError('');
                 }}
               />
             </label>
             {tableLayout && <Input label="Printed medicine rows" type="number" min="1" max="80" step="1" disabled={busy}
-              value={tableRowCount} onChange={(event) => setTableRowCount(event.target.value)} />}
+              value={tableRowCount} onChange={(event) => { setTableRowCount(event.target.value); setRecognizedBill(null); }} />}
           </div>
           <div className="flex flex-wrap gap-2">
             <Button size="sm" variant="outline" disabled={busy} onClick={() => rotate(-90)}><RotateCcw className="size-4" /> Rotate left</Button>
             <Button size="sm" variant="outline" disabled={busy} onClick={() => rotate(90)}><RotateCw className="size-4" /> Rotate right</Button>
             <Button size="sm" variant="outline" disabled={busy || !corners.length} onClick={() => {
               setCorners([]);
+              setRecognizedBill(null); setText('');
               setGeminiUpload(null);
             }}>Clear corners</Button>
           </div>
           <p className="text-sm text-slate-600">{useGemini
-            ? 'Use a redacted photo or mark the four corners of the product table clockwise from the top left. Gemini receives only the selected area when you mark corners.'
+            ? rowTarget ? 'Preview the selected row and confirm before sending it to Gemini.' : 'Gemini is the default. Mark the table including column headings clockwise from the top left, or choose a redacted photo. Check the orientation. Nothing is sent until you confirm.'
             : tableLayout
             ? 'Mark the four corners around the medicine rows clockwise from the top left. Include every column and any bonus rows. Leave out the column headings and totals.'
             : 'The scanner can rotate the photo and straighten the text. If the bill fills only part of the photo, mark its four corners clockwise.'}
@@ -215,6 +243,7 @@ export function PurchaseBillScan({ onReview }: { onReview: (bill: ScannedPurchas
                 if (busy || !source || corners.length === 4) return;
                 const bounds = event.currentTarget.getBoundingClientRect();
                 setGeminiUpload(null);
+                setRecognizedBill(null); setText('');
                 setCorners((current) => [...current, { x: (event.clientX - bounds.left) / bounds.width, y: (event.clientY - bounds.top) / bounds.height }]);
               }} />
             {corners.map(({ x, y }, index) => (
@@ -229,12 +258,15 @@ export function PurchaseBillScan({ onReview }: { onReview: (bill: ScannedPurchas
               <p className="text-sm text-slate-600">Check that contact, tax registration and bank details are hidden before sending.</p>
             </figure>
           )}
-          <Button onClick={scan} disabled={busy || !source || (tableLayout ? !validRowCount || corners.length !== 4 : corners.length > 0 && corners.length < 4)}>
-            {busy ? 'Reading photo…' : useGemini ? geminiUpload ? 'Send redacted photo to Gemini' : 'Preview Gemini upload' : tableLayout ? 'Read medicine table' : text ? 'Read bill again' : 'Read bill'}
+          <Button onClick={scan} disabled={busy || !source || (!!rowTarget && photo === original && corners.length !== 4) || (tableLayout ? !validRowCount || corners.length !== 4 : corners.length > 0 && corners.length < 4)}>
+            {orienting ? 'Preparing photo…' : busy ? 'Reading photo…' : useGemini ? geminiUpload ? 'Send redacted photo to Gemini' : 'Preview Gemini upload' : tableLayout ? 'Read medicine table' : text ? 'Read bill again' : 'Read bill'}
           </Button>
         </div>
       )}
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+      {error && useGemini && !rowTarget && <Button variant="outline" onClick={() => {
+        setScanMode(''); setGeminiUpload(null); setError(''); setCorners([]);
+      }}>Switch to local OCR</Button>}
       {(text || extracted) && (
         <div className="space-y-2">
           <p role="status" className={extracted?.lines.length ? 'text-sm text-slate-700' : 'text-sm text-red-700'}>
@@ -252,9 +284,21 @@ export function PurchaseBillScan({ onReview }: { onReview: (bill: ScannedPurchas
             }}
               className="w-full rounded-lg border border-slate-200 p-2 font-mono text-xs" />
           </>}
+          {extracted && quantityWarning(extracted) && <p role="alert">{quantityWarning(extracted)}</p>}
+          {rowTarget && extracted?.lines.length !== 1 && <p role="alert">Select a single medicine row to replace.</p>}
+          {extracted?.lines.map((line, i) => {
+            const warnings = lineWarnings(line);
+            if (!rowTarget && !warnings.length) return null;
+            return <div key={i} className="rounded-lg border border-amber-300 p-2 text-sm">
+              <strong>{line.description || 'Row ' + (i + 1)}</strong>
+              {rowTarget && <p>{[line.batch, line.expiry, line.paid && 'Qty ' + line.paid,
+                line.rate && 'Rate ₹' + line.rate, line.mrp && 'MRP ₹' + line.mrp].filter(Boolean).join(' · ')}</p>}
+              {warnings.map(warning => <p key={warning}>{warning}</p>)}
+            </div>;
+          })}
           <Button onClick={() => {
-            if (extracted?.lines.length) onReview(extracted, useGemini ? geminiReviewPhoto : source?.toDataURL('image/jpeg', 0.72) ?? '');
-          }} disabled={busy || !extracted?.lines.length}>Review extracted fields</Button>
+            if (extracted?.lines.length) onReview(extracted, useGemini ? geminiReviewPhoto : source?.toDataURL('image/jpeg', 0.85) ?? '', photo);
+          }} disabled={busy || !extracted?.lines.length || (!!rowTarget && extracted.lines.length !== 1)}>{rowTarget ? 'Replace this row' : 'Review extracted fields'}</Button>
         </div>
       )}
     </div>

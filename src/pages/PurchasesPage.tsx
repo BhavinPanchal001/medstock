@@ -6,6 +6,7 @@ import { ArrowRight, Plus, Save, ScanLine, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button, Card, Input, ModalDialog, SectionHeader, SelectDropdown, StatusBadge } from '@/components/ui/Primitives';
 import { MedicineForm, CreateRackForm, CreateSupplierForm } from '@/components/receiving/SetupForms';
+import { lineWarnings, quantityWarning } from '@/services/scanReview';
 import { PurchaseBillScan } from '@/components/receiving/PurchaseBillScan';
 import { getAllSections, REVIEW_SECTION } from '@/services/pharmacySelectors';
 import { purchaseLineTotals, reconcilePurchaseTotals } from '@/services/purchaseTotals';
@@ -57,6 +58,12 @@ export function PurchasesPage() {
   const [invoiceDate, setInvoiceDate] = useState(initial.invoiceDate ?? today());
   const [draftLines, setDraftLines] = useState<PurchaseDraftLine[]>(initial.lines ?? []);
   const [scanOpen, setScanOpen] = useState(false);
+  const [originalBill, setOriginalBill] = useState<File | null>(null);
+  const [rescanIndex, setRescanIndex] = useState<number | null>(null);
+  function closeScanner() {
+    setRescanIndex(null);
+    setScanOpen(false);
+  }
   const [scan, setScan] = useState<ScannedPurchaseBill | null>(initial.scan ?? null);
   const [scanPhoto,setScanPhoto]=useState('');
   const [batchAndPackChecked, setBatchAndPackChecked] = useState('');
@@ -163,7 +170,14 @@ export function PurchasesPage() {
     setPlacements([{ sectionCode: '', paid: row.paid, free: row.free }]);
   }
 
-  function loadScannedBill(bill: ScannedPurchaseBill, photo: string) {
+  function loadScannedBill(bill: ScannedPurchaseBill, photo: string, file: File | null) {
+    if (rescanIndex !== null) {
+      if (!scan?.lines[rescanIndex] || bill.lines.length !== 1) return;
+      setScan({ ...scan, lines: scan.lines.map((row, index) => index === rescanIndex ? bill.lines[0] : row) });
+      closeScanner();
+      return;
+    }
+    setOriginalBill(file);
     setScan(bill);
     setScanPhoto(photo);
     setScanOpen(false);
@@ -313,7 +327,7 @@ export function PurchasesPage() {
       setInvoiceNo('');
       setRoundOff('');
       setScan(null);
-      setScanPhoto('');
+      setScanPhoto(''); setOriginalBill(null);
       toast.success('Purchase received. Shelf quantities are updated.');
       navigate(`/purchases/${encodeURIComponent(receipt.id)}`);
     } catch (error) {
@@ -328,6 +342,8 @@ export function PurchasesPage() {
     },
     { subtotal: 0, gst: 0 },
   );
+  const paidCount = draftLines.reduce((n, line) => n + line.paidPacks, 0);
+  const scanWarning = scan && quantityWarning(scan, paidCount);
   const roundOffPaise = Math.round(Number(roundOff) * 100);
   const reconciliation = scan ? {
     printedTotalPaise: scan.total.trim() ? Math.round(Number(scan.total) * 100) : NaN,
@@ -509,6 +525,10 @@ export function PurchasesPage() {
                   />
                 </details>
               )}
+              {scanWarning &&
+                <p role="alert" className="text-sm font-medium text-amber-800 dark:text-amber-300">
+                  {scanWarning}
+                </p>}
               {scan.lines.map((row, index) => (
                 <div
                   key={index}
@@ -536,15 +556,9 @@ export function PurchasesPage() {
                         .filter(Boolean)
                         .join(' · ')}
                     </p>
-                    {(!row.description ||
-                      !row.batch ||
-                      !row.expiry ||
-                      !row.rate ||
-                      !row.mrp ||
-                       !row.paid ||
-                       !row.free ||
-                       !row.gst ||
-                       (!row.discount && !row.discountPercent)) && <p className="text-xs text-amber-800">Some fields need manual entry.</p>}
+                    {lineWarnings(row).map((warning) => (
+                      <p key={warning} className="text-sm font-medium text-amber-800 dark:text-amber-300">{warning}</p>
+                    ))}
                   </div>
                   <div className="flex flex-wrap gap-2">
                     <Button
@@ -554,6 +568,10 @@ export function PurchasesPage() {
                       onClick={() => startScannedLine(row, index)}
                     >
                       Review line
+                    </Button>
+                    <Button size="sm" variant="outline" disabled={editingIndex !== null}
+                      onClick={() => { setRescanIndex(index); setScanOpen(true); }}>
+                      Rescan row
                     </Button>
                     <Button
                       size="sm"
@@ -1025,7 +1043,7 @@ export function PurchasesPage() {
           <div className="sticky bottom-16 md:bottom-0 z-10 bg-white p-2 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-4">
             <div>
               <p className="text-sm text-slate-600">
-                {draftLines.length} lines · {draftLines.reduce((n, l) => n + l.paidPacks, 0)} paid +{' '}
+                {draftLines.length} lines · {paidCount} paid +{' '}
                 {draftLines.reduce((n, l) => n + l.freePacks, 0)} free · Line subtotal {formatPaise(subtotal)} ·
                 GST {formatPaise(gst)}
               </p>
@@ -1110,11 +1128,13 @@ export function PurchasesPage() {
       </section>
       <ModalDialog
         open={scanOpen}
-        onClose={() => setScanOpen(false)}
-        title="Scan purchase bill"
+        onClose={closeScanner}
+        title={rescanIndex === null ? 'Scan purchase bill' : 'Rescan one medicine'}
         maxWidth="max-w-3xl"
       >
-        {scanOpen && <PurchaseBillScan onReview={loadScannedBill} />}
+        {scanOpen && <PurchaseBillScan onReview={loadScannedBill}
+          rowTarget={rescanIndex === null ? undefined : scan?.lines[rescanIndex]?.description || 'row ' + (rescanIndex + 1)}
+          original={rescanIndex === null ? null : originalBill} />}
       </ModalDialog>
       <ModalDialog
         open={setup !== null}
@@ -1177,7 +1197,7 @@ export function PurchasesPage() {
                 setConfirmDiscardOpen(false);
                 setDraftLines([]);
                 setScan(null);
-                setScanPhoto('');
+                setScanPhoto(''); setOriginalBill(null);
                 setSupplierId('');
                 setInvoiceNo('');
                 setInvoiceDate(today());

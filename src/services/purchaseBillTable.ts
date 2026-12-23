@@ -11,12 +11,12 @@ const decimal = digits + '.';
 const alphanumeric = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ' + digits + '-';
 const columns: Record<PurchaseTableLayout, Column[]> = {
   parita: [
-    ['hsn', .030, .086, digits], ['description', .085, .233],
-    ['packing', .321, .367, alphanumeric + '*/X'], ['paid', .388, .418, decimal],
-    ['free', .422, .45, decimal], ['mrp', .459, .513, decimal],
-    ['batch', .516, .601, alphanumeric], ['expiry', .603, .651, digits + '/-'],
-    ['rate', .654, .715, decimal], ['discount', .719, .743, decimal], ['gst', .884, .905, decimal],
-    ['taxable', .795, .866, decimal], ['amount', .922, .997, decimal],
+    ['hsn', .03, .088, digits], ['description', .084, .240],
+    ['packing', .325, .37, alphanumeric + '*/X'], ['paid', .388, .418, decimal],
+    ['free', .425, .449, decimal], ['mrp', .46, .515, decimal],
+    ['batch', .518, .60, alphanumeric], ['expiry', .603, .651, digits + '/-'],
+    ['rate', .650, .708, decimal], ['discount', .719, .743, decimal], ['gst', .88, .905, decimal],
+    ['taxable', .795, .866, decimal], ['amount', .915, .997, decimal],
   ],
   deep: [
     ['expiry', .001, .044, digits + '/-'], ['batch', .045, .116, alphanumeric],
@@ -120,6 +120,77 @@ async function readColumn(worker: Worker, table: HTMLCanvasElement, rowCount: nu
   return cells.map((cell) => cell.sort((a, b) => a.left - b.left).map((word) => word.text).join(' '));
 }
 
+// A slanted grid can cross the first and last cells when the paper is curved.
+// Use the dark heading rule to align each column independently.
+function headingOffset(ctx: CanvasRenderingContext2D, left: number, width: number, pitch: number) {
+  const height = Math.round(pitch * .55);
+  const pixels = ctx.getImageData(left, 0, width, height).data;
+  let best = 0, peak = .48 * width;
+  for (let y = 0; y < height; y++) {
+    let count = 0;
+    for (let x = 0; x < width; x++) if (pixels[4 * (y * width + x)] < 120) count++;
+    if (count > peak) { peak = count; best = y; }
+  }
+  return best;
+}
+
+async function readParitaColumn(worker: Worker, table: HTMLCanvasElement, rows: number, column: Column) {
+  const [field, left, right, whitelist = ''] = column;
+  const batch = field === 'batch';
+  const pitch = table.height / rows;
+  const x = table.width * left;
+  const width = table.width * (right - left);
+  const offset = batch || field === 'description' ? 0 : headingOffset(table.getContext('2d')!, Math.round(x), Math.round(width), pitch);
+  const scale = batch ? 1.65 : 1;
+  const sheet = document.createElement('canvas');
+  sheet.width = Math.ceil(width * scale + 50);
+  sheet.height = rows * 110;
+  const ctx = sheet.getContext('2d')!;
+  ctx.fillStyle = 'white';
+  ctx.fillRect(0, 0, sheet.width, sheet.height);
+  for (let i = 0; i < rows; i++) {
+    const top = pitch * i + offset * (1 - i / rows) + (field === 'description' ? 2 * i / rows : 0);
+    const height = batch ? 55 : pitch - 12 - offset / rows;
+    ctx.drawImage(table, x, top + (batch ? 11 : 6), width, height,
+      25, i * 110 + 20, width * scale, height);
+  }
+  const pixels = ctx.getImageData(0, 0, sheet.width, sheet.height);
+  const threshold = batch ? 115 : field === 'description' ? 130 : 0;
+  for (let i = 0; i < pixels.data.length; i += 4) {
+    pixels.data[i] = pixels.data[i+1] = pixels.data[i+2] = (pixels.data[i] - threshold) * (255 / (205 - threshold));
+  }
+  ctx.putImageData(pixels, 0, 0);
+  const { PSM } = await import('tesseract.js');
+  await worker.setParameters({ tessedit_pageseg_mode: PSM.SINGLE_BLOCK, tessedit_char_whitelist: whitelist });
+  const { data } = await worker.recognize(sheet, {}, { blocks: true });
+  await worker.setParameters({ tessedit_pageseg_mode: PSM.SPARSE_TEXT });
+  const cells = Array<string>(rows).fill('');
+  for (const block of data.blocks ?? []) for (const paragraph of block.paragraphs) for (const line of paragraph.lines) {
+    const row = Math.floor((line.bbox.y0 + line.bbox.y1) / 220);
+    if (row < 0 || row >= rows) continue;
+    cells[row] = line.words.map((word) => {
+      if (field === 'description' && word.symbols?.length) {
+        // Preserve spaces between the brand name and strength if the OCR joined them.
+        return word.symbols.map(({ text, bbox }, i, letters) =>
+          (i && bbox.x0 - letters[i - 1].bbox.x1 > .25 * (word.bbox.y1 - word.bbox.y0) ? ' ' : '') + text,
+        ).join('');
+      }
+      if (!batch || !word.symbols?.length) return word.text;
+      const widthOf = (box: typeof word.bbox) => box.x1 - box.x0;
+      const zero = word.symbols.find((s) => s.text === '0');
+      return word.symbols.map(({ text, bbox }) => {
+        // Ignore tiny fragments of the rule touching the edge of the crop.
+        if (bbox.x0 <= 26 && bbox.y1 - bbox.y0 < (word.bbox.y1 - word.bbox.y0) * .55) return '';
+        // A narrow oval matching a printed zero in the same code is often read as O.
+        if (text === 'O' && zero && Math.abs(widthOf(bbox) - widthOf(zero.bbox)) <= 2 &&
+            widthOf(bbox) / scale < (bbox.y1 - bbox.y0) * .64) return '0';
+        return text;
+      }).join('');
+    }).join(field === 'description' ? ' ' : '');
+  }
+  return cells;
+}
+
 const price = (value: string) => value.match(/^(\d{1,6}[.,]\d{2})[#%]?$/)?.[1].replace(',', '.') ?? '';
 const count = (value: string) => /^\d{1,3}(?:\.0+)?$/.test(value) ? String(Number(value)) : '';
 const cleanName = (value: string) => value.toUpperCase().replace(/[^A-Z0-9()&+./ -]+/g, ' ')
@@ -174,8 +245,10 @@ function readRow(cells: PrintedCells, layout: PurchaseTableLayout): ScannedPurch
     batch: /^(?=.*\d)[\dA-Z-]{5,16}$/.test(batch) ? batch : '',
     packing: /^\d+(?:[X*]\d+|T|TAB|CAP|ML|GM)$/i.test(packing) ? packing : '',
     paid: bonus ? '0' : paid,
-    free: layout === 'deep' ? bonus ? paid : '0' : count(cells.free),
+    free: layout === 'deep' ? bonus ? paid : '0' : count(cells.free.replace(/\.$/, '')),
     mrp,
+    printedGross: amount,
+    printedTaxable: taxable,
     rate: bonus ? '0' : rate,
     discount,
     gst: gst && Number(gst) <= 100 ? gst : '',
@@ -204,12 +277,38 @@ async function readNames(worker: Worker, table: HTMLCanvasElement, names: string
 
 export async function readPurchaseTable(worker: Worker, canvas: HTMLCanvasElement, layout: PurchaseTableLayout, rowCount: number) {
   const table = flattenBillLighting(canvas);
+  const grid = layout === 'parita' && rowCount > 1;
+  const enhanced = document.createElement('canvas');
+  enhanced.width = table.width;
+  enhanced.height = table.height;
+  if (grid) {
+    const ctx = enhanced.getContext('2d')!;
+    const pixels = table.getContext('2d')!.getImageData(0,0,table.width,table.height);
+    for (let i = 0; i < pixels.data.length; i += 4) {
+      pixels.data[i] = pixels.data[i+1] = pixels.data[i+2] = (pixels.data[i] - 110) * 2.8;
+    }
+    ctx.putImageData(pixels,0,0);
+  }
   const rows = Array.from({ length: rowCount }, () => ({ ...emptyScannedLine(), amount: '', taxable: '' }));
   for (const column of columns[layout]) {
-    const cells = await readColumn(worker, table, rowCount, column, layout === 'deep' && column[0] === 'mrp');
+    const cells = grid && ['batch', 'free','packing','amount','gst','description','taxable','rate','discount'].includes(column[0])
+      ? await readParitaColumn(worker, table, rowCount, column)
+      : await readColumn(worker, grid ? enhanced : table, rowCount, column, layout === 'deep' && column[0] === 'mrp');
     rows.forEach((row, index) => { row[column[0]] = cells[index]; });
   }
   const extracted = rows.map((row) => readRow(row, layout));
+  if (grid && extracted.some(row => !row.hsn)) {
+    const codes = await readParitaColumn(worker, table, rowCount, ['hsn', .031, .09, digits]);
+    extracted.forEach((row, i) => {
+      if (!row.hsn && /^\d{8}$/.test(codes[i])) row.hsn = codes[i];
+    });
+  }
+  if (grid && extracted.some(row => !row.packing)) {
+    const packs = await readColumn(worker, enhanced, rowCount, ['packing', .321, .367, alphanumeric + '*/X'], false);
+    extracted.forEach((row, i) => {
+      if (!row.packing && /^\d+(?:[X*]\d+|T|TAB|CAP|ML|GM)$/i.test(packs[i])) row.packing = packs[i];
+    });
+  }
   const { PSM } = await import('tesseract.js');
   await worker.setParameters({ tessedit_pageseg_mode: PSM.SINGLE_LINE, tessedit_char_whitelist: alphanumeric + ' ().&+/' });
   const names = extracted.map((row) => row.description);
@@ -233,17 +332,24 @@ export async function readPurchaseTable(worker: Worker, canvas: HTMLCanvasElemen
       }
       if (prices && draft.rate !== '0') Object.assign(draft, prices);
     } else {
+      const hsn = line.text.match(/(?:^|\D)\d{0,2}(300\d{5})\b/)?.[1];
+      if (!draft.hsn && hsn) draft.hsn = hsn;
       const name = line.words
         .filter((word) => word.bbox.x0 / table.width < .23)
         .map((word) => word.text)
         .join(' ').replace(/^.*?(?=[A-Z]{4,})/, '').replace(/[^A-Z0-9 ()+./-]+$/i, '').trim();
+      if (name.replaceAll(' ', '') === draft.description.replaceAll(' ', '') && name.length > draft.description.length) draft.description = name;
       if (!draft.description && /^[A-Z]{4,}(?:[ A-Z0-9()+./-]+)?$/.test(name)) draft.description = name;
       const gst = line.text.match(/\s(\d{1,2})\s*\|?\s*\d+[.,]\d{2}\s*[|!]*\s*$/)?.[1];
       if (gst && draft.gst && Number(gst) === Number(draft.gst)) confirmedGst.add(index);
     }
   }
   if (layout === 'parita') {
-    extracted.forEach((row, index) => { if (!confirmedGst.has(index)) row.gst = ''; });
+    // Do not infer GST from the taxable amount. Check an independent column pass.
+    const gst = grid ? await readParitaColumn(worker, table, rowCount, ['gst', .876, .903, digits]) : [];
+    extracted.forEach((row, index) => {
+      if (!confirmedGst.has(index) && (!gst[index] || count(gst[index]) !== row.gst)) row.gst = '';
+    });
   }
   return extracted;
 }
