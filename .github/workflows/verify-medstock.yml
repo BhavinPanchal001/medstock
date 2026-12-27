@@ -1,0 +1,36 @@
+name: MedStock Chrome and PostgreSQL
+on:
+  push:
+    branches: [feature/medstock-node-postgres]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: local-medstock-test
+          POSTGRES_DB: medstock_test
+        ports:
+          - 5432:5432
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci && npm ci --prefix server
+      - run: npm run check --prefix server
+      - run: npm run build
+      - name: Exercise production UI in Google Chrome with disposable PostgreSQL
+        working-directory: server
+        env:
+          TEST_DATABASE_URL: postgres://postgres:local-medstock-test@127.0.0.1:5432/medstock_test
+        run: |
+          export BROWSER_BIN="$(command -v google-chrome)"
+          "$BROWSER_BIN" --version
+          npm test
