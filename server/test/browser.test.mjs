@@ -228,6 +228,9 @@ test(
     }
     try {
       await login();
+      for (const name of ['Customers', 'Accounts & Expenses', 'Reports & Analytics', 'Staff & Permissions']) {
+        await page.getByRole('link', { name, exact: true }).waitFor({ state: 'visible' });
+      }
       await visit('inventory');
       await visible('No matching medicines');
       await click('Import Excel');
@@ -579,6 +582,10 @@ test(
       assert(await field(/58mm/).isChecked());
       const ownerTab = page;
       await login(clerk.phone);
+      await page.getByRole('link', { name: 'Customers', exact: true }).waitFor({ state: 'visible' });
+      for (const name of ['Accounts & Expenses', 'Reports & Analytics', 'Staff & Permissions']) {
+        assert.equal(await page.getByRole('link', { name, exact: true }).count(), 0);
+      }
       const previousClerk = page;
       page = ownerTab;
       await visit('staff');

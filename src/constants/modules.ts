@@ -17,9 +17,9 @@ export const APP_MODULES: AppModuleMeta[] = [
   { path: '/expiry', label: 'Expiry Alerts', shortLabel: 'Expiry', group: 'linked' },
   { path: '/sales', label: 'Sales History & Returns', shortLabel: 'History', group: 'linked' },
   { path: '/suppliers', label: 'Suppliers', shortLabel: 'Suppliers', group: 'linked' },
-  { path: '/customers', label: 'Customers', shortLabel: 'Customers', group: 'linked' },
-  { path: '/accounts', label: 'Accounts & Expenses', shortLabel: 'Accounts', group: 'linked' },
-  { path: '/reports', label: 'Reports & Analytics', shortLabel: 'Reports', group: 'linked' },
-  { path: '/staff', label: 'Staff & Permissions', shortLabel: 'Staff', group: 'linked' },
+  { path: '/customers', label: 'Customers', shortLabel: 'Customers', group: 'management' },
+  { path: '/accounts', label: 'Accounts & Expenses', shortLabel: 'Accounts', group: 'management' },
+  { path: '/reports', label: 'Reports & Analytics', shortLabel: 'Reports', group: 'management' },
+  { path: '/staff', label: 'Staff & Permissions', shortLabel: 'Staff', group: 'management' },
   { path: '/settings', label: 'Settings', shortLabel: 'Settings', group: 'management' },
 ];

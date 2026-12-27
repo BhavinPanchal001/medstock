@@ -141,7 +141,7 @@ export function ReportsPage() {
                 metricRow(m.brandName, available + ' / min ' + m.minStockUnits),
               )}
             {reportType === 'Fast / Slow Moving' &&
-              data.movement.map((m) => metricRow(m.brandName, m.unitsSold + ' units sold'))}
+              data.movement.map((m) => metricRow(m.brandName, m.unitsSold + (m.unitsSold === 1 ? ' unit sold' : ' units sold')))}
           </div>
         )}
       </Card>

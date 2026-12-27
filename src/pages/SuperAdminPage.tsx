@@ -383,13 +383,14 @@ export function SuperAdminPage() {
       </div>
     );
   const shops = data?.stores || [];
+  const search = query.trim().toLowerCase();
   const visible = shops.filter(
     (s) =>
       (filter === "all" || s.status === filter) &&
       [s.name, s.code, s.phone]
         .join(" ")
         .toLowerCase()
-        .includes(query.toLowerCase()),
+        .includes(search),
   );
   const plans = data?.plans || [];
   const paymentRows = data?.payments || [];
