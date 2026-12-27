@@ -70,7 +70,7 @@ export function MedicinesPage() {
           className="text-left hover:underline cursor-pointer"
         >
           <div className="font-bold text-[#172B36]">
-            {row.original.brandName} ({row.original.strength})
+            {row.original.brandName}{row.original.strength ? ` (${row.original.strength})` : ''}
           </div>
           <div className="text-xs text-[#64748B]">{row.original.genericSalt}</div>
         </button>
@@ -182,7 +182,7 @@ export function MedicinesPage() {
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <div className="text-sm font-bold text-[#172B36] truncate">
-                    {m.brandName} ({m.strength})
+                    {m.brandName}{m.strength ? ` (${m.strength})` : ''}
                   </div>
                   <div className="text-xs text-[#64748B] truncate">{m.genericSalt}</div>
                 </div>

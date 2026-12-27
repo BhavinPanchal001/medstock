@@ -75,13 +75,14 @@ export function LoginSetupPage() {
           onSubmit={async (event) => {
             event.preventDefault();
             if (pending) return;
+            const code = storeCode.trim().toLowerCase();
+            if (!code) {
+              toast.error("Enter your store code.");
+              return;
+            }
             setPending(true);
             try {
-              await login(
-                phone.trim(),
-                password,
-                storeCode.trim().toLowerCase(),
-              );
+              await login(phone.trim(), password, code);
             } catch (error) {
               toast.error(
                 error instanceof Error ? error.message : "Sign-in failed",

@@ -18,6 +18,10 @@ function partyName(invoice: ReturnInvoice) {
   return 'customerName' in invoice ? invoice.customerName : invoice.supplierName;
 }
 
+function matchesInvoice(invoice: ReturnInvoice, search: string) {
+  return invoice.invoiceNumber.toLowerCase().includes(search) || partyName(invoice).toLowerCase().includes(search);
+}
+
 function invoiceDate(invoice: ReturnInvoice) {
   return 'createdAt' in invoice ? formatDateTime(invoice.createdAt) : formatDate(invoice.invoiceDate);
 }
@@ -38,9 +42,15 @@ function InvoiceReturn({ type }: { type: 'sales' | 'purchases' }) {
   const invoices: ReturnInvoice[] = snapshot[type];
   const invoice = invoices.find((item) => item.id === params.get('invoice'));
   const search = query.trim().toLowerCase();
-  const available = invoices.filter((item) => !item.isReturned && (
-    item.invoiceNumber.toLowerCase().includes(search) || partyName(item).toLowerCase().includes(search)
-  ));
+  const available = invoices.filter((item) => !item.isReturned && matchesInvoice(item, search));
+
+  function updateSearch(value: string) {
+    setQuery(value);
+    // Clear the selection and unmount its confirmation when it leaves the results.
+    if (invoice && !matchesInvoice(invoice, value.trim().toLowerCase())) {
+      setParams({}, { replace: true });
+    }
+  }
 
   // A reference-only movement can be linked when its invoice number is unambiguous.
   const invoiceNumberCounts = new Map<string, number>();
@@ -90,7 +100,7 @@ function InvoiceReturn({ type }: { type: 'sales' | 'purchases' }) {
         <h3 className="font-bold">Find an invoice to return</h3>
         <div className="grid gap-3 sm:grid-cols-2">
           <Input label={isSale ? 'Invoice number or customer' : 'Invoice number or supplier'} type="search"
-            value={query} onChange={(event) => setQuery(event.target.value)} />
+            value={query} onChange={(event) => updateSearch(event.target.value)} />
           <label className="block space-y-1.5">
             <span className="block text-xs font-semibold text-slate-600">Original invoice</span>
             <SelectDropdown
@@ -116,7 +126,7 @@ function InvoiceReturn({ type }: { type: 'sales' | 'purchases' }) {
         </p>}
       </Card>
 
-      {invoice && (
+      {invoice && (invoice.isReturned || matchesInvoice(invoice, search)) && (
         <ReturnDetails
           key={invoice.id}
           invoice={invoice}
@@ -164,6 +174,13 @@ function ReturnDetails({ invoice, invoiceLink, stockEffect, movements, medicineI
   const [reason, setReason] = useState('');
   const [reviewing, setReviewing] = useState(false);
   const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  // Match the server's normalization before checking its 250-character limit.
+  const normalizedReason = reason.normalize('NFKC').trim();
+  const reasonError = normalizedReason.length > 250
+    ? 'Return reason must be 250 characters or fewer.'
+    : normalizedReason.includes('\0') ? 'Remove invalid characters from the return reason.' : '';
+  const validReason = normalizedReason.length > 0 && !reasonError;
   const canReturn = !invoice.isReturned && invoice.items.length > 0;
 
   useEffect(() => {
@@ -172,17 +189,20 @@ function ReturnDetails({ invoice, invoiceLink, stockEffect, movements, medicineI
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!canReturn || !reason.trim()) return;
+    if (!canReturn || !validReason || saving) return;
     setError('');
     if (!reviewing) {
       setReviewing(true);
       return;
     }
+    setSaving(true);
     try {
-      await onReturn(invoice.id, reason.trim());
+      await onReturn(invoice.id, normalizedReason);
       toast.success(`Return recorded for ${invoice.invoiceNumber}.`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'The return could not be saved.');
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -243,19 +263,23 @@ function ReturnDetails({ invoice, invoiceLink, stockEffect, movements, medicineI
         <form onSubmit={submit} className="space-y-3">
           <p className="text-sm text-slate-600">{stockEffect}</p>
           <Input label="Return reason" required readOnly={reviewing} value={reason}
+            aria-invalid={!!reasonError} aria-describedby={reasonError ? 'return-reason-error' : undefined}
             onChange={(event) => setReason(event.target.value)} />
+          {reasonError && <p id="return-reason-error" role="alert" className="text-sm text-red-700">
+            {reasonError}
+          </p>}
           {reviewing && <p role="status" className="text-sm font-semibold text-slate-800">
             Confirm the return of all items on invoice {invoice.invoiceNumber}.
           </p>}
           {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
           <div className="flex flex-wrap gap-2">
-            {reviewing && <Button type="button" variant="outline" onClick={() => {
+            {reviewing && <Button type="button" variant="outline" disabled={saving} onClick={() => {
               setReviewing(false);
               setError('');
             }}>Edit reason</Button>}
-            <Button type="submit" variant={reviewing ? 'danger' : 'primary'} disabled={!reason.trim()}>
+            <Button type="submit" variant={reviewing ? 'danger' : 'primary'} disabled={!validReason || saving}>
               <RotateCcw className="size-4" aria-hidden="true" />
-              {reviewing ? 'Confirm return' : 'Review return'}
+              {saving ? 'Saving return…' : reviewing ? 'Confirm return' : 'Review return'}
             </Button>
           </div>
         </form>

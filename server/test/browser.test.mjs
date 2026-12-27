@@ -362,6 +362,18 @@ test(
       assert.equal((await record('customers', buyer.id)).creditBalancePaise, 0);
       async function reverse(kind, id, status = 200) {
         await visit(kind + '/returns?invoice=' + id);
+        await fill('Return reason', '   ');
+        assert(await btn('Review return').isDisabled());
+        await fill('Return reason', 'x'.repeat(251));
+        await visible('Return reason must be 250 characters or fewer.');
+        assert(await btn('Review return').isDisabled());
+        await fill('Return reason', 'x'.repeat(250));
+        await click('Review return');
+        await btn('Confirm return').waitFor();
+        await fill(kind === 'sales' ? 'Invoice number or customer' : 'Invoice number or supplier', 'missing-' + randomUUID());
+        await btn('Confirm return').waitFor({ state: 'detached' });
+        assert.equal(new URL(page.url()).searchParams.has('invoice'), false);
+        await visit(kind + '/returns?invoice=' + id);
         await fill('Return reason', 'Test reversal');
         await click('Review return');
         await observe('/' + kind + '/' + id + '/return', () => click('Confirm return'), 'POST', status);
