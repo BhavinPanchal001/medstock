@@ -21,7 +21,7 @@ export function SalesPage() {
     return (
       (!from || date >= from) &&
       (!to || date <= to) &&
-      (!method || (method === 'returned' ? inv.isReturned : inv.paymentMethod === method)) &&
+      (!method || (method === 'returned' ? inv.isReturned || !!inv.returns?.length : inv.paymentMethod === method)) &&
       [inv.invoiceNumber, inv.customerName, phones.get(inv.customerId)]
         .join(' ')
         .toLowerCase()
@@ -140,7 +140,7 @@ export function SalesPage() {
                         : 'block text-teal-700'
                     }
                   >
-                    {saleStatus(inv)}
+                    {!inv.isReturned && inv.returns?.length ? 'Partial return' : saleStatus(inv)}
                   </strong>
                 </span>
                 <strong>{formatPaise(inv.totalPaise, true)}</strong>
@@ -157,7 +157,7 @@ export function SalesPage() {
           <div className="p-3 text-right text-sm font-semibold">
             {filtered.length} {filtered.length === 1 ? 'bill' : 'bills'} · Total excluding returns{' '}
             {formatPaise(
-              filtered.reduce((sum, i) => sum + (i.isReturned ? 0 : i.totalPaise), 0),
+              filtered.reduce((sum, i) => sum + (i.isReturned ? 0 : i.totalPaise - (i.returns ?? []).reduce((n,r) => n + r.amountPaise, 0)), 0),
               true,
             )}
           </div>

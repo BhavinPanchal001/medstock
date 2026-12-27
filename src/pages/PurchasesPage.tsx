@@ -1116,7 +1116,8 @@ export function PurchasesPage() {
                     </span>
                   </span>
                   <span className="flex items-center gap-3">
-                    {purchase.isReturned && <StatusBadge label="Returned" tone="danger" compact />}
+                    {!purchase.isReturned && !!purchase.returns?.length && <StatusBadge label="Partial return" tone="warning" compact />}
+              {purchase.isReturned && <StatusBadge label="Returned" tone="danger" compact />}
                     <span className="font-semibold">{formatPaise(purchase.totalPaise)}</span>
                     <ArrowRight className="size-4 text-teal-700 shrink-0" aria-hidden="true" />
                   </span>

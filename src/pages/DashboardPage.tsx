@@ -47,7 +47,7 @@ export function DashboardPage() {
 
   const todaySalesPaise = useMemo(() => getTodaySalesPaise(snapshot, now), [snapshot, now]);
   const todayBillsCount = useMemo(
-    () => snapshot.sales.filter((s) => !s.isReturned && isSameDay(s.createdAt, now)).length,
+    () => snapshot.sales.filter((s) => (!s.isReturned || s.returns?.length) && isSameDay(s.createdAt, now)).length,
     [snapshot.sales, now],
   );
   const lowStock = useMemo(() => getLowStockMedicines(snapshot, now), [snapshot, now]);
@@ -68,7 +68,7 @@ export function DashboardPage() {
     for (const s of snapshot.sales) {
       if (s.isReturned) continue;
       const key = s.paymentMethod.toUpperCase();
-      totals[key] = (totals[key] ?? 0) + s.totalPaise;
+      totals[key] = (totals[key] ?? 0) + s.totalPaise - (s.returns ?? []).reduce((sum,r) => sum + r.amountPaise,0);
     }
     return Object.entries(totals).map(([method, paise]) => ({
       method,
@@ -168,7 +168,7 @@ export function DashboardPage() {
               <h3 className="text-sm sm:text-base font-bold text-[#172B36]">
                 Sales by Payment Method
               </h3>
-              <p className="text-xs text-[#64748B]">Active invoices (₹)</p>
+              <p className="text-xs text-[#64748B]">Net sales (₹)</p>
             </div>
           </div>
           <div className="h-[220px] w-full min-w-0">
@@ -225,7 +225,8 @@ export function DashboardPage() {
                       </div>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
-                      {inv.isReturned && <StatusBadge label="Returned" tone="danger" compact />}
+                      {!inv.isReturned && !!inv.returns?.length && <StatusBadge label="Partial return" tone="warning" compact />}
+              {inv.isReturned && <StatusBadge label="Returned" tone="danger" compact />}
                       <span className="text-sm font-bold text-[#172B36]">
                         {formatPaise(inv.totalPaise, true)}
                       </span>

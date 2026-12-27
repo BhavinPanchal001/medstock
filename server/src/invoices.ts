@@ -1,3 +1,4 @@
+import { previewReturn } from './returnMath.ts';
 import { randomUUID } from 'node:crypto';
 import {
   check,
@@ -271,52 +272,82 @@ export async function sell(db: Db, body: unknown, actor: Tables['staff'], store:
     createdAt: new Date().toISOString(),
   });
 }
+function returnEntry(bill: Tables['sales'] | Tables['purchases'], body: unknown, actorName: string) {
+  const { reason, lines, expectedReturns } = s.invoiceReturn.parse(body);
+  const count = bill.returns?.length ?? 0;
+  check(!bill.isReturned, 'Invoice already returned', 409);
+  check(expectedReturns === undefined || expectedReturns === count,
+    'This invoice has changed. Reload and review the remaining quantities.', 409);
+  // Older clients only understand returning an entire untouched invoice.
+  check(lines || count === 0, 'Choose the remaining quantities in the updated returns screen.', 409);
+  const result = calculate(() => previewReturn(bill, lines));
+  return { ...result, id: randomUUID(), createdAt: new Date().toISOString(), actorName, reason,
+    method: 'paymentMethod' in bill ? bill.paymentMethod : bill.terms, variancePaise: 0 };
+}
+
 export async function returnSale(db: Db, id: string, body: unknown, actorName: string) {
-  const { reason } = s.reason.parse(body);
   const bill = await one(db, 'sales', id);
-  check(!bill.isReturned, 'Sale already returned', 409);
-  for (const item of bill.items) {
+  const entry = returnEntry(bill, body, actorName);
+  for (const line of entry.lines) {
+    const item = bill.items[line.lineIndex];
     const batch = await one(db, 'batches', item.batchId);
-    await move(db, batch, REVIEW, item.baseUnitsDeducted, {
-      actorName,
-      type: 'saleReturn',
-      referenceId: bill.invoiceNumber,
-      invoiceId: id,
-      note: reason,
+    await move(db, batch, REVIEW, line.baseUnits, {
+      actorName, type: 'saleReturn', referenceId: bill.invoiceNumber, invoiceId: id,
+      returnId: entry.id, note: entry.reason,
     });
   }
   const customer = await one(db, 'customers', bill.customerId);
   await save(db, 'customers', {
     ...customer,
-    totalPurchasesPaise: customer.totalPurchasesPaise - bill.totalPaise,
-    creditBalancePaise:
-      customer.creditBalancePaise - (bill.paymentMethod === 'credit' ? bill.totalPaise : 0),
+    totalPurchasesPaise: integer(customer.totalPurchasesPaise - entry.amountPaise),
+    creditBalancePaise: integer(customer.creditBalancePaise -
+      (bill.paymentMethod === 'credit' ? entry.amountPaise : 0)),
   });
-  return save(db, 'sales', { ...bill, isReturned: true, returnReason: reason });
+  return save(db, 'sales', { ...bill, isReturned: entry.complete, returnReason: entry.reason,
+    returns: [...(bill.returns ?? []), entry] });
 }
+
 export async function returnPurchase(db: Db, id: string, body: unknown, actorName: string) {
-  const { reason } = s.reason.parse(body);
   const bill = await one(db, 'purchases', id);
-  check(!bill.isReturned, 'Purchase already returned', 409);
-  for (const item of bill.items) {
+  const entry = returnEntry(bill, body, actorName);
+  const adjustments = new Map<string, { before: number; removed: number; cost: number }>();
+  for (const line of entry.lines) {
+    const item = bill.items[line.lineIndex];
     const batch = await one(db, 'batches', item.batchId);
-    await move(db, batch, item.sectionCode, -item.totalBaseUnits, {
-      actorName,
-      type: 'purchaseReturn',
-      referenceId: bill.invoiceNumber,
-      invoiceId: id,
-      note: reason,
+    const change = adjustments.get(batch.id) ?? {
+      before: await quantity(db, batch.id), removed: 0, cost: 0,
+    };
+    change.removed = integer(change.removed + line.baseUnits);
+    change.cost = integer(change.cost + line.costPaise);
+    adjustments.set(batch.id, change);
+    await move(db, batch, item.sectionCode, -line.baseUnits, {
+      actorName, type: 'purchaseReturn', referenceId: bill.invoiceNumber, invoiceId: id,
+      returnId: entry.id, note: entry.reason,
     });
+  }
+  // Reverse the actual receipt cost once per batch, even for split shelves.
+  // When stock has already been consumed, keep any unrecoverable difference
+  // as a signed variance rather than assigning negative cost to remaining stock.
+  for (const [batchId, change] of adjustments) {
+    const batch = await one(db, 'batches', batchId);
+    const med = await one(db, 'medicines', batch.medicineId);
+    const remaining = change.before - change.removed;
+    const oldValue = Math.round(integer(change.before * batch.purchaseRatePaisePerPack) / med.unitsPerPack);
+    const target = oldValue - change.cost;
+    const rate = remaining ? Math.round(integer(Math.max(0,target) * med.unitsPerPack) / remaining) : 0;
+    const booked = Math.round(integer(rate * remaining) / med.unitsPerPack);
+    entry.variancePaise = integer(entry.variancePaise + target - booked);
+    await save(db, 'batches', { ...batch, purchaseRatePaisePerPack: rate });
   }
   if (bill.terms === 'credit') {
     const supplier = await one(db, 'suppliers', bill.supplierId);
-    await save(db, 'suppliers', {
-      ...supplier,
-      outstandingPaise: supplier.outstandingPaise - bill.totalPaise,
-    });
+    await save(db, 'suppliers', { ...supplier,
+      outstandingPaise: integer(supplier.outstandingPaise - entry.amountPaise) });
   }
-  return save(db, 'purchases', { ...bill, isReturned: true, returnReason: reason });
+  return save(db, 'purchases', { ...bill, isReturned: entry.complete, returnReason: entry.reason,
+    returns: [...(bill.returns ?? []), entry] });
 }
+
 export async function pay(
   db: Db,
   party: 'customer' | 'supplier',

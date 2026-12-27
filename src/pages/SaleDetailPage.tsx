@@ -47,6 +47,7 @@ export function SaleDetailPage() {
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-xl font-bold text-[#172B36]">{invoice.invoiceNumber}</h2>
+              {!invoice.isReturned && !!invoice.returns?.length && <StatusBadge label="Partial return" tone="warning" compact />}
               {invoice.isReturned && <StatusBadge label="Returned" tone="danger" compact />}
             </div>
             <p className="text-sm text-[#64748B]">

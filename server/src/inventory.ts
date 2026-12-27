@@ -89,11 +89,14 @@ type Reason = {
   referenceId: string;
   note: string;
   invoiceId?: string;
+  returnId?: string;
   fromSectionCode?: string;
   toSectionCode?: string;
 };
 export async function move(db: Db, b: Batch, sectionCode: string, delta: number, reason: Reason) {
-  check(!b.returnedToSupplier, 'Batch has been returned to supplier', 409);
+  // A late customer return is physical evidence only. Keep the supplier
+  // flag, zero sellable stock and the prohibition on all other movements.
+  check(!b.returnedToSupplier || (reason.type === 'saleReturn' && sectionCode === REVIEW && delta > 0), 'Batch has been returned to supplier', 409);
   const loc = await location(db, b.id, sectionCode);
   // Imported stock can be sold or moved before a physical shelf is chosen.
   if (!loc && !(reason.type === 'opening' && sectionCode === 'UNASSIGNED'))

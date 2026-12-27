@@ -17,6 +17,15 @@ const quantity = count.min(1);
 const units = quantity.max(100000);
 const payment = z.enum(['cash', 'upi', 'card', 'credit']);
 export const reason = z.strictObject({ reason: required });
+export const invoiceReturn = z.strictObject({
+  reason: required,
+  expectedReturns: z.int().nonnegative().optional(),
+  lines: z.array(z.strictObject({
+    lineIndex: z.int().nonnegative(),
+    quantity: z.int().nonnegative(),
+    freePacks: z.int().nonnegative().default(0),
+  })).min(1).max(1000).optional(),
+});
 export const settings = z.strictObject({
   invoicePrefix: required.max(24),
   defaultGstPercent: percent,

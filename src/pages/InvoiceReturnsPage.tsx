@@ -6,8 +6,9 @@ import { toast } from 'sonner';
 import { Button, Card, Input, SectionHeader, SelectDropdown, StatusBadge } from '@/components/ui/Primitives';
 import { REVIEW_SECTION } from '@/services/pharmacySelectors';
 import { usePharmacyStore } from '@/store/usePharmacyStore';
-import type { PurchaseInvoice, SaleInvoice, StockMovement } from '@/types/pharmacy';
-import { formatDate, formatDateTime } from '@/utils/formatters';
+import type { PurchaseInvoice, SaleInvoice, StockMovement, ReturnSelection } from '@/types/pharmacy';
+import { previewReturn, remainingLines } from '../../server/src/returnMath.ts';
+import { formatPaise, formatDate, formatDateTime } from '@/utils/formatters';
 import { medicineStockLink } from '@/utils/stockLinks';
 
 const linkClass = 'text-sm font-semibold text-teal-700 hover:underline';
@@ -37,8 +38,8 @@ function InvoiceReturn({ type }: { type: 'sales' | 'purchases' }) {
   const title = isSale ? 'Sales Returns' : 'Purchase Returns';
   const returnType = isSale ? 'saleReturn' : 'purchaseReturn';
   const stockEffect = isSale
-    ? `All quantities go to review shelf ${REVIEW_SECTION} for inspection before resale.`
-    : 'All quantities, including free packs, must be available at their original receiving shelves.';
+    ? `Returned units go to review shelf ${REVIEW_SECTION} for inspection before resale.`
+    : 'Selected quantities, including free packs, must be available at their original receiving shelves.';
   const invoices: ReturnInvoice[] = snapshot[type];
   const invoice = invoices.find((item) => item.id === params.get('invoice'));
   const search = query.trim().toLowerCase();
@@ -76,16 +77,16 @@ function InvoiceReturn({ type }: { type: 'sales' | 'purchases' }) {
     movementsByInvoice.set(invoiceId, movements);
   }
 
-  const completed = invoices.filter((item) => item.isReturned).map((item) => {
+  const completed = invoices.filter((item) => item.isReturned || item.returns?.length).map((item) => {
     const movements = movementsByInvoice.get(item.id) ?? [];
     const returnedAt = movements.reduce((latest, movement) =>
       movement.createdAt > latest ? movement.createdAt : latest, '');
-    return { invoice: item, returnedAt };
+    return { invoice: item, returnedAt: item.returns?.at(-1)?.createdAt ?? returnedAt };
   }).sort((first, second) => second.returnedAt.localeCompare(first.returnedAt));
 
-  async function saveReturn(invoiceId: string, reason: string) {
-    if (isSale) await returnSale(invoiceId, reason);
-    else await returnPurchase(invoiceId, reason);
+  async function saveReturn(invoiceId: string, reason: string, lines: ReturnSelection[], expected: number) {
+    if (isSale) await returnSale(invoiceId, reason, lines, expected);
+    else await returnPurchase(invoiceId, reason, lines, expected);
   }
 
   const returnLink = (invoiceId: string) => `${basePath}/returns?${new URLSearchParams({ invoice: invoiceId })}#return-details`;
@@ -95,7 +96,7 @@ function InvoiceReturn({ type }: { type: 'sales' | 'purchases' }) {
       <Link className={`inline-flex items-center gap-1 ${linkClass}`} to={basePath}>
         <ArrowLeft className="size-4" aria-hidden="true" /> Back to {type}
       </Link>
-      <SectionHeader title={title} subtitle="Returns apply to the whole invoice." />
+      <SectionHeader title={title} subtitle="Return the remaining invoice or choose individual quantities. Set untouched lines to zero." />
       <Card className="space-y-3 p-4 sm:p-5">
         <h3 className="font-bold">Find an invoice to return</h3>
         <div className="grid gap-3 sm:grid-cols-2">
@@ -128,7 +129,7 @@ function InvoiceReturn({ type }: { type: 'sales' | 'purchases' }) {
 
       {invoice && (invoice.isReturned || matchesInvoice(invoice, search)) && (
         <ReturnDetails
-          key={invoice.id}
+          key={invoice.id + ":" + (invoice.returns?.length ?? 0)}
           invoice={invoice}
           invoiceLink={`${basePath}/${encodeURIComponent(invoice.id)}`}
           stockEffect={stockEffect}
@@ -139,13 +140,13 @@ function InvoiceReturn({ type }: { type: 'sales' | 'purchases' }) {
       )}
 
       <Card className="overflow-hidden">
-        <h3 className="border-b border-slate-200 bg-slate-50 px-4 py-3 font-bold">Completed returns</h3>
+        <h3 className="border-b border-slate-200 bg-slate-50 px-4 py-3 font-bold">Return history</h3>
         {completed.length === 0 && <p className="p-4 text-sm text-slate-600">No returns recorded yet.</p>}
         <ul className="divide-y divide-slate-200">
           {completed.map(({ invoice: item, returnedAt }) => (
             <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 p-4 text-sm">
               <div className="min-w-0">
-                <div className="font-bold">{item.invoiceNumber} · {partyName(item)}</div>
+                <div className="font-bold">{item.invoiceNumber} · {partyName(item)} · {item.isReturned ? "Returned" : "Partial return"}</div>
                 {returnedAt && <time dateTime={returnedAt} className="text-xs text-slate-600">
                   {formatDateTime(returnedAt)}
                 </time>}
@@ -167,10 +168,27 @@ function ReturnDetails({ invoice, invoiceLink, stockEffect, movements, medicineI
   stockEffect: string;
   movements: StockMovement[];
   medicineIds: Set<string>;
-  onReturn: (invoiceId: string, reason: string) => Promise<void>;
+  onReturn: (invoiceId: string, reason: string, lines: ReturnSelection[], expected: number) => Promise<void>;
 }) {
   const { hash, key: locationKey } = useLocation();
   const detailsHeading = useRef<HTMLHeadingElement>(null);
+  const remaining = remainingLines(invoice);
+  const [quantities, setQuantities] = useState(() => remaining);
+  const chosen = quantities.filter(q => q.quantity !== 0 || q.freePacks !== 0);
+  const method = 'paymentMethod' in invoice ? invoice.paymentMethod : invoice.terms ?? 'cash';
+  const settlement = method === 'credit'
+    ? ('paymentMethod' in invoice ? 'Customer credit adjustment' : 'Supplier credit adjustment')
+    : method.toUpperCase() + ('paymentMethod' in invoice ? ' refund due to customer' : ' refund from supplier');
+  let preview: ReturnType<typeof previewReturn> | undefined;
+  let quantityError = '';
+  if (!invoice.isReturned) {
+    try { preview = previewReturn(invoice, chosen); }
+    catch (e) { quantityError = e instanceof Error ? e.message : 'Check return quantities.'; }
+  }
+  function changeQuantity(index: number, key: 'quantity' | 'freePacks', value: string) {
+    setQuantities(old => old.map((q,i) => i === index ? { ...q, [key]: value === '' ? NaN : Number(value) } : q));
+    setError('');
+  }
   const [reason, setReason] = useState('');
   const [reviewing, setReviewing] = useState(false);
   const [error, setError] = useState('');
@@ -189,7 +207,7 @@ function ReturnDetails({ invoice, invoiceLink, stockEffect, movements, medicineI
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!canReturn || !validReason || saving) return;
+    if (!canReturn || !validReason || saving || !preview) return;
     setError('');
     if (!reviewing) {
       setReviewing(true);
@@ -197,7 +215,7 @@ function ReturnDetails({ invoice, invoiceLink, stockEffect, movements, medicineI
     }
     setSaving(true);
     try {
-      await onReturn(invoice.id, normalizedReason);
+      await onReturn(invoice.id, normalizedReason, chosen, invoice.returns?.length ?? 0);
       toast.success(`Return recorded for ${invoice.invoiceNumber}.`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'The return could not be saved.');
@@ -214,12 +232,17 @@ function ReturnDetails({ invoice, invoiceLink, stockEffect, movements, medicineI
             <h3 id="return-details" ref={detailsHeading} tabIndex={-1} className="scroll-mt-20 text-lg font-bold">
               {invoice.invoiceNumber}
             </h3>
+            {!invoice.isReturned && !!invoice.returns?.length && <StatusBadge label="Partial return" tone="warning" compact />}
             {invoice.isReturned && <StatusBadge label="Returned" tone="success" compact />}
           </div>
           <p className="text-sm text-slate-600">{partyName(invoice)} · {invoiceDate(invoice)}</p>
         </div>
         <Link className={linkClass} to={invoiceLink}>Open original invoice</Link>
       </div>
+      {canReturn && !reviewing && <div className="flex flex-wrap gap-2">
+        <Button type="button" variant="outline" onClick={() => setQuantities(remaining)}>All remaining</Button>
+        <Button type="button" variant="outline" onClick={() => setQuantities(remaining.map(q => ({...q, quantity: 0, freePacks: 0})))}>Clear quantities</Button>
+      </div>}
       <ul className="divide-y divide-slate-200 border-y border-slate-200">
         {invoice.items.map((item, index) => {
           const isSale = 'baseUnitsDeducted' in item;
@@ -242,6 +265,20 @@ function ReturnDetails({ invoice, invoiceLink, stockEffect, movements, medicineI
                     : `Original receiving shelf ${item.sectionCode}`}
                 </div>
               </div>
+              {canReturn && <div className="flex flex-wrap gap-3">
+                {(['quantity','freePacks'] as const).map(key => {
+                  const limit = remaining[index][key];
+                  if (!limit) return null;
+                  const unit = isSale ? 'base units' : key === 'freePacks' ? 'free packs' : 'paid packs';
+                  return <div key={key} className="w-44">
+                    <Input type="number" min={0} max={limit} step={1} readOnly={reviewing}
+                      label={`Line ${index+1} · ${unit} (max ${limit})`}
+                      value={Number.isNaN(quantities[index][key]) ? '' : quantities[index][key]}
+                      onChange={e => changeQuantity(index, key, e.target.value)} />
+                  </div>;
+                })}
+                {!remaining[index].quantity && !remaining[index].freePacks && <span>Fully returned</span>}
+              </div>}
               {movement && medicineIds.has(item.medicineId) && <Link
                 className={linkClass}
                 to={medicineStockLink(item.medicineId, {
@@ -255,13 +292,28 @@ function ReturnDetails({ invoice, invoiceLink, stockEffect, movements, medicineI
           );
         })}
       </ul>
-      {invoice.isReturned && <p className="wrap-break-word text-sm text-slate-700">
+      {invoice.returns?.map(entry => <div key={entry.id} className="rounded-lg bg-slate-50 p-3 text-sm space-y-1">
+        <strong>{formatDateTime(entry.createdAt)} · {formatPaise(entry.amountPaise,true)} · {entry.method.toUpperCase()}</strong>
+        <p>{entry.actorName} · {entry.reason}</p>
+        {entry.lines.map(line => <p key={line.lineIndex}>
+          Line {line.lineIndex+1} · {invoice.items[line.lineIndex].medicineName} · {line.baseUnits} base units
+          {line.freePacks > 0 ? ' (includes ' + line.freePacks + ' free packs)' : ''} · {formatPaise(line.amountPaise,true)}
+        </p>)}
+        <p>GST {formatPaise(entry.gstPaise,true)}{entry.variancePaise ? ' · Cost variance ' + formatPaise(entry.variancePaise,true) : ''}</p>
+      </div>)}
+      {invoice.isReturned && !invoice.returns?.length && <p className="wrap-break-word text-sm text-slate-700">
         <strong>Return reason</strong> · {invoice.returnReason || 'No reason recorded'}
       </p>}
       {!invoice.isReturned && !canReturn && <p className="text-sm text-slate-600">This invoice has no items to return.</p>}
       {canReturn && (
         <form onSubmit={submit} className="space-y-3">
           <p className="text-sm text-slate-600">{stockEffect}</p>
+          {quantityError && <p role="alert" className="text-sm text-red-700">{quantityError}</p>}
+          {preview && <div className="rounded-lg bg-teal-50 p-3 text-sm">
+            <strong>{settlement} · {formatPaise(preview.amountPaise,true)}</strong>
+            <p>{preview.complete ? 'All remaining quantities' : 'Partial return'} · GST {formatPaise(preview.gstPaise,true)}</p>
+            {method !== 'credit' && <p>Record only after arranging the refund. MedStock does not transfer funds.</p>}
+          </div>}
           <Input label="Return reason" required readOnly={reviewing} value={reason}
             aria-invalid={!!reasonError} aria-describedby={reasonError ? 'return-reason-error' : undefined}
             onChange={(event) => setReason(event.target.value)} />
@@ -269,7 +321,7 @@ function ReturnDetails({ invoice, invoiceLink, stockEffect, movements, medicineI
             {reasonError}
           </p>}
           {reviewing && <p role="status" className="text-sm font-semibold text-slate-800">
-            Confirm the return of all items on invoice {invoice.invoiceNumber}.
+            Confirm the selected quantities on invoice {invoice.invoiceNumber}.
           </p>}
           {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
           <div className="flex flex-wrap gap-2">
@@ -277,7 +329,7 @@ function ReturnDetails({ invoice, invoiceLink, stockEffect, movements, medicineI
               setReviewing(false);
               setError('');
             }}>Edit reason</Button>}
-            <Button type="submit" variant={reviewing ? 'danger' : 'primary'} disabled={!validReason || saving}>
+            <Button type="submit" variant={reviewing ? 'danger' : 'primary'} disabled={!validReason || saving || !preview}>
               <RotateCcw className="size-4" aria-hidden="true" />
               {saving ? 'Saving return…' : reviewing ? 'Confirm return' : 'Review return'}
             </Button>

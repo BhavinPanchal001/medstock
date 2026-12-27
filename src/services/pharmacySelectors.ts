@@ -80,8 +80,9 @@ export function getEligibleBatchOptions(
 
 export function getTodaySalesPaise(snapshot: PharmacyDatabaseSnapshot, refDate = new Date()): number {
   return snapshot.sales
-    .filter((s) => !s.isReturned && isSameDay(s.createdAt, refDate))
-    .reduce((sum, s) => sum + s.totalPaise, 0);
+    .filter((s) => (!s.isReturned || s.returns?.length) && isSameDay(s.createdAt, refDate))
+    .reduce((sum, s) => sum + s.totalPaise, 0) - snapshot.sales.flatMap(s => s.returns ?? [])
+    .filter(r => isSameDay(r.createdAt, refDate)).reduce((sum,r) => sum + r.amountPaise, 0);
 }
 
 export function getTodayGrossProfitPaise(
@@ -89,8 +90,10 @@ export function getTodayGrossProfitPaise(
   refDate = new Date(),
 ): number {
   return snapshot.sales
-    .filter((s) => !s.isReturned && isSameDay(s.createdAt, refDate))
-    .reduce((sum, s) => sum + (s.totalPaise - s.gstPaise - s.totalCostPaise), 0);
+    .filter((s) => (!s.isReturned || s.returns?.length) && isSameDay(s.createdAt, refDate))
+    .reduce((sum, s) => sum + (s.totalPaise - s.gstPaise - s.totalCostPaise), 0) - snapshot.sales.flatMap(s => s.returns ?? [])
+    .filter(r => isSameDay(r.createdAt, refDate))
+    .reduce((sum,r) => sum + r.amountPaise - r.gstPaise - r.costPaise, 0);
 }
 
 export function getLiveStockValuationPaise(snapshot: PharmacyDatabaseSnapshot): number {

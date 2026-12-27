@@ -62,7 +62,7 @@ export function createApp(pool: pg.Pool) {
   });
   app.get('/health', async (_req, res) => {
     await pool.query('SELECT 1 FROM store LIMIT 1');
-    res.json({ ok: true });
+    res.json({ ok: true, invoiceReturns: 2 });
   });
   const api = express.Router();
   app.use('/api', api);

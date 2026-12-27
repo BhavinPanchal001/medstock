@@ -383,6 +383,15 @@ test(
         assert.equal((await record(kind, id)).isReturned, status === 200);
       }
       await reverse('purchases', receipt.id, 409);
+      await visit('sales/returns?invoice=' + sale.id);
+      await fill(/Line 1 · base units/, '4');
+      await fill('Return reason', 'Split sale refund');
+      await click('Review return');
+      const partSale = await observe('/sales/' + sale.id + '/return', () => click('Confirm return'));
+      assert.equal(partSale.returns[0].amountPaise, 420);
+      assert.equal(partSale.returns[0].gstPaise, 20);
+      assert.equal(await qty(bid, 'C-02-01'), 4);
+      assert.equal((await record('customers', buyer.id)).creditBalancePaise, -420);
       await reverse('sales', sale.id);
       assert.equal(await qty(bid, 'C-02-01'), 10);
       assert.equal((await record('customers', buyer.id)).creditBalancePaise, -1050);
@@ -430,6 +439,16 @@ test(
       await observe('/stock/transfer', () => click('Confirm Transfer'));
       assert.equal(await qty(bid), 30);
       assert.equal(await qty(bid, 'C-02-01'), 0);
+      await visit('purchases/returns?invoice=' + receipt.id);
+      await fill(/Line 1 · paid packs/, '1');
+      await fill(/Line 1 · free packs/, '0');
+      await fill('Return reason', 'First paid pack');
+      await click('Review return');
+      const partReceipt = await observe('/purchases/' + receipt.id + '/return', () => click('Confirm return'));
+      assert.equal(partReceipt.returns[0].amountPaise, 840);
+      assert.equal(await qty(bid), 20);
+      assert.equal((await record('suppliers', supplier.id)).outstandingPaise, -840);
+      console.log('PASS split sale, GST, review units, partial purchase and credit balances');
       await reverse('purchases', receipt.id);
       assert.equal(await qty(bid), 0);
       assert.equal((await record('suppliers', supplier.id)).outstandingPaise, -1680);

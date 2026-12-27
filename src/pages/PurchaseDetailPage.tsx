@@ -58,6 +58,7 @@ export function PurchaseDetailPage() {
               <span className="text-xs text-slate-600">
                 {purchase.terms==='credit' ? 'Credit'+(purchase.dueDate?' · Due '+formatDate(purchase.dueDate):'') : 'Cash'}
               </span>
+              {!purchase.isReturned && !!purchase.returns?.length && <StatusBadge label="Partial return" tone="warning" compact />}
               {purchase.isReturned && <StatusBadge label="Returned" tone="danger" compact />}
             </div>
             <p className="text-sm text-[#64748B]">

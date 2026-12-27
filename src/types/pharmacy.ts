@@ -159,6 +159,32 @@ export interface Customer {
   isWalkIn: boolean;
 }
 
+export interface ReturnSelection {
+  lineIndex: number;
+  quantity: number; // Sales use base units. Purchases use paid invoiced packs.
+  freePacks: number;
+}
+export interface ReturnLine extends ReturnSelection {
+  baseUnits: number;
+  amountPaise: number;
+  taxablePaise: number;
+  gstPaise: number;
+  costPaise: number;
+}
+export interface InvoiceReturn {
+  id: string;
+  createdAt: string;
+  reason: string;
+  actorName: string;
+  method: PaymentMethod;
+  amountPaise: number;
+  gstPaise: number;
+  costPaise: number;
+  variancePaise: number;
+  lines: ReturnLine[];
+  complete: boolean;
+}
+
 export interface SaleItem {
   medicineId: string;
   medicineName: string;
@@ -195,6 +221,7 @@ export interface SaleInvoice {
   cashierName: string;
   isReturned: boolean;
   returnReason?: string;
+  returns?: InvoiceReturn[];
 }
 
 export interface PurchaseItem {
@@ -235,6 +262,7 @@ export interface PurchaseInvoice {
   reconciliation?: PurchaseReconciliation;
   isReturned: boolean;
   returnReason?: string;
+  returns?: InvoiceReturn[];
 }
 
 export interface PurchaseReconciliation {

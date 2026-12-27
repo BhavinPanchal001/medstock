@@ -1,3 +1,4 @@
+import { today } from '../src/inventory.ts';
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -580,4 +581,51 @@ test('pharmacist grants, pagination, invalid dates, missing invoice and rejected
   assert.equal((await call('/workspace', undefined, 200, '', session)).customers.length, 0);
   await call('/settings', await call('/settings'), 200, '', session, 'PUT');
   await call('/auth/logout', {}, 200, '', session);
+});
+
+test('dated cash refund, receipt cost, and partial refunds into blocked stock', async () => {
+  const { medicine, purchase, line } = await fixture();
+  const buy = (price: number) => call('/purchases', {
+    ...purchase, invoiceNumber: 'RET-' + price, terms: 'cash',
+    lines: [{ ...line, paidPacks: 1, freePacks: 0, purchaseRatePaisePerPack: price,
+      saleRatePaisePerPack: 10500, mrpPaisePerPack: 12000 }],
+  });
+  const a = await buy(8000), b = await buy(10000);
+  const batch = '/batches/' + a.items[0].batchId;
+  assert.equal(a.items[0].batchId, b.items[0].batchId);
+  assert.equal((await call(batch)).purchaseRatePaisePerPack, 9000);
+  const day = (d: string) => call('/reports?from=' + d + '&to=' + d);
+  const old = await day(purchase.invoiceDate), current = await day(today());
+  await call('/purchases/' + b.id + '/return', reason);
+  assert.equal((await call(batch)).purchaseRatePaisePerPack, 8000);
+  assert.equal((await day(purchase.invoiceDate)).purchasesPaise, old.purchasesPaise);
+  const now = await day(today());
+  assert.equal(now.cashBalancePaise - current.cashBalancePaise, 10500);
+  assert.equal(now.purchaseGstPaise - current.purchaseGstPaise, -500);
+  const sold = await call('/sales', {items:[{medicineId:medicine.id, quantity:3, unitType:'loose'}],
+    discountPaise:5, paymentMethod:'cash'});
+  await call(batch + '/quarantine', reason);
+  await call(batch + '/supplier-return', reason);
+  const path = '/sales/' + sold.id + '/return';
+  const part = (quantity: number, expectedReturns = 0) =>
+    ({...reason, expectedReturns, lines:[{lineIndex:0, quantity}]});
+  await call(path, part(4), 422);
+  await call(path, {...part(1), lines:[...part(1).lines,...part(1).lines]}, 422);
+  const first = await call(path, part(1), 200, 'one-late-unit');
+  assert.equal(first.isReturned, false);
+  assert.deepEqual(await call(path, part(1), 200, 'one-late-unit'), first);
+  await call(path, part(1), 409);
+  await call(path, reason, 409);
+  await call(path, part(3,1), 422);
+  const last = await call(path, part(2,1));
+  assert.equal(last.isReturned, true);
+  assert.equal(last.returns.length, 2);
+  const [x,y] = last.returns;
+  assert.equal(x.amountPaise+y.amountPaise, sold.totalPaise);
+  assert.equal(x.gstPaise+y.gstPaise, sold.gstPaise);
+  assert.equal(x.costPaise+y.costPaise, sold.totalCostPaise);
+  await call(path, part(1,2), 409);
+  assert.equal((await call(batch)).returnedToSupplier, true);
+  assert.deepEqual(await call('/medicines/' + medicine.id + '/eligible'), []);
+  assert.equal((await day(today())).cashBalancePaise, now.cashBalancePaise);
 });

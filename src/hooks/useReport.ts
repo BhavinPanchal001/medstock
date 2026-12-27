@@ -5,6 +5,9 @@ import type { Medicine, PaymentMethod } from '@/types/pharmacy';
 import { usePharmacyStore } from '@/store/usePharmacyStore';
 interface Report {
   salesCount: number;
+  salesReturnsPaise: number;
+  purchaseReturnsPaise: number;
+  purchaseVariancePaise: number;
   purchasesCount: number;
   salesPaise: number;
   purchasesPaise: number;

@@ -62,8 +62,22 @@ export async function reports(db: Db, query: Record<string, unknown>) {
     to = day.parse(query.to ?? '9999-12-31');
   check(from <= to, 'Invalid date range');
   const inv = await inventory(db);
-  const sales = (await list(db, 'sales', 'ORDER BY seq DESC')).filter((i) => !i.isReturned);
-  const purchases = (await list(db, 'purchases', 'ORDER BY seq DESC')).filter((i) => !i.isReturned);
+  // Undated legacy returns retain their old net treatment. Never invent a
+  // posting date. New reversals are separate signed entries on the IST day.
+  const issued = (await list(db, 'sales', 'ORDER BY seq DESC')).filter(i => !i.isReturned || i.returns?.length);
+  const received = (await list(db, 'purchases', 'ORDER BY seq DESC')).filter(i => !i.isReturned || i.returns?.length);
+  const refunds = issued.flatMap(bill => (bill.returns ?? []).map(entry => ({
+    ...bill, createdAt: entry.createdAt, totalPaise: -entry.amountPaise,
+    gstPaise: -entry.gstPaise, totalCostPaise: -entry.costPaise,
+    items: entry.lines.map(l => ({ ...bill.items[l.lineIndex],
+      lineSubtotalPaise: -l.taxablePaise, lineGstPaise: -l.gstPaise, baseUnitsDeducted: -l.baseUnits })),
+  })));
+  const credits = received.flatMap(bill => (bill.returns ?? []).map(entry => ({
+    terms: bill.terms, invoiceDate: dateOf(entry.createdAt), totalPaise: -entry.amountPaise,
+    gstPaise: -entry.gstPaise, variancePaise: entry.variancePaise,
+  })));
+  const sales = [...issued, ...refunds];
+  const purchases = [...received, ...credits];
   const inRange = (d: string) => d >= from && d <= to;
   const period = sales.filter((i) => inRange(dateOf(i.createdAt)));
   const receipts = purchases.filter((i) => inRange(i.invoiceDate));
@@ -77,7 +91,7 @@ export async function reports(db: Db, query: Record<string, unknown>) {
     const bills = sales.filter((i) => dateOf(i.createdAt) === date);
     return {
       date,
-      count: bills.length,
+      count: issued.filter(i => dateOf(i.createdAt) === date).length,
       salesPaise: sum(bills, (i) => i.totalPaise),
       profitPaise: sum(bills, (i) => i.totalPaise - i.gstPaise - i.totalCostPaise),
     };
@@ -133,7 +147,7 @@ export async function reports(db: Db, query: Record<string, unknown>) {
     ...inv,
     daily,
     today: daily[6],
-    recentSales: sales.slice(0, 5),
+    recentSales: issued.slice(0, 5),
     movement,
     byMethod,
     hsn: [...hsn.values()],
@@ -141,8 +155,11 @@ export async function reports(db: Db, query: Record<string, unknown>) {
     payablesPaise,
     expensePaise,
     cashBalancePaise,
-    salesCount: period.length,
-    purchasesCount: receipts.length,
+    salesCount: issued.filter(i => inRange(dateOf(i.createdAt))).length,
+    salesReturnsPaise: -sum(refunds.filter(i => inRange(dateOf(i.createdAt))), i => i.totalPaise),
+    purchaseReturnsPaise: -sum(credits.filter(i => inRange(i.invoiceDate)), i => i.totalPaise),
+    purchaseVariancePaise: sum(credits.filter(i => inRange(i.invoiceDate)), i => i.variancePaise),
+    purchasesCount: received.filter(i => inRange(i.invoiceDate)).length,
     salesPaise: sum(period, (i) => i.totalPaise),
     profitPaise: sum(period, (i) => i.totalPaise - i.gstPaise - i.totalCostPaise),
     salesGstPaise: sum(period, (i) => i.gstPaise),
