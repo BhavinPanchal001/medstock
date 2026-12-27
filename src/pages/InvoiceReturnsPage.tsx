@@ -38,7 +38,7 @@ function InvoiceReturn({ type }: { type: 'sales' | 'purchases' }) {
   const title = isSale ? 'Sales Returns' : 'Purchase Returns';
   const returnType = isSale ? 'saleReturn' : 'purchaseReturn';
   const stockEffect = isSale
-    ? `Returned units go to review shelf ${REVIEW_SECTION} for inspection before resale.`
+    ? `Returned units go to review shelf ${REVIEW_SECTION} for inspection. Batches already sent to the supplier stay blocked from resale.`
     : 'Selected quantities, including free packs, must be available at their original receiving shelves.';
   const invoices: ReturnInvoice[] = snapshot[type];
   const invoice = invoices.find((item) => item.id === params.get('invoice'));
@@ -292,7 +292,7 @@ function ReturnDetails({ invoice, invoiceLink, stockEffect, movements, medicineI
           );
         })}
       </ul>
-      {invoice.returns?.map(entry => <div key={entry.id} className="rounded-lg bg-slate-50 p-3 text-sm space-y-1">
+      {invoice.returns?.map(entry => <div key={entry.id} className="rounded-lg bg-slate-50 p-3 text-sm space-y-1 wrap-break-word">
         <strong>{formatDateTime(entry.createdAt)} · {formatPaise(entry.amountPaise,true)} · {entry.method.toUpperCase()}</strong>
         <p>{entry.actorName} · {entry.reason}</p>
         {entry.lines.map(line => <p key={line.lineIndex}>
@@ -328,7 +328,7 @@ function ReturnDetails({ invoice, invoiceLink, stockEffect, movements, medicineI
             {reviewing && <Button type="button" variant="outline" disabled={saving} onClick={() => {
               setReviewing(false);
               setError('');
-            }}>Edit reason</Button>}
+            }}>Edit return</Button>}
             <Button type="submit" variant={reviewing ? 'danger' : 'primary'} disabled={!validReason || saving || !preview}>
               <RotateCcw className="size-4" aria-hidden="true" />
               {saving ? 'Saving return…' : reviewing ? 'Confirm return' : 'Review return'}

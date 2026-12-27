@@ -115,7 +115,7 @@ export function DashboardPage() {
         <KpiCard
           title="Today's Sales"
           value={formatPaise(todaySalesPaise)}
-          subtitle={`${todayBillsCount} bill(s) today`}
+          subtitle={`${todayBillsCount} ${todayBillsCount === 1 ? "invoice" : "invoices"} issued today`}
           icon={TrendingUp}
           tone="primary"
           onClick={() => navigate('/sales')}

@@ -334,7 +334,7 @@ export async function returnPurchase(db: Db, id: string, body: unknown, actorNam
     const remaining = change.before - change.removed;
     const oldValue = Math.round(integer(change.before * batch.purchaseRatePaisePerPack) / med.unitsPerPack);
     const target = oldValue - change.cost;
-    const rate = remaining ? Math.round(integer(Math.max(0,target) * med.unitsPerPack) / remaining) : 0;
+    const rate = remaining ? Math.round(integer(Math.max(0,target) * med.unitsPerPack) / remaining) : batch.purchaseRatePaisePerPack;
     const booked = Math.round(integer(rate * remaining) / med.unitsPerPack);
     entry.variancePaise = integer(entry.variancePaise + target - booked);
     await save(db, 'batches', { ...batch, purchaseRatePaisePerPack: rate });

@@ -383,7 +383,13 @@ test(
         assert.equal((await record(kind, id)).isReturned, status === 200);
       }
       await reverse('purchases', receipt.id, 409);
+      await page.setViewportSize({width:390,height:844});
       await visit('sales/returns?invoice=' + sale.id);
+      await click('Clear quantities');
+      await fill('Return reason', 'Check quantity');
+      assert(await btn('Review return').isDisabled());
+      await fill(/Line 1 · base units/, '11');
+      assert(await btn('Review return').isDisabled());
       await fill(/Line 1 · base units/, '4');
       await fill('Return reason', 'Split sale refund');
       await click('Review return');
@@ -393,6 +399,7 @@ test(
       assert.equal(await qty(bid, 'C-02-01'), 4);
       assert.equal((await record('customers', buyer.id)).creditBalancePaise, -420);
       await reverse('sales', sale.id);
+      await page.setViewportSize({width:1500,height:980});
       assert.equal(await qty(bid, 'C-02-01'), 10);
       assert.equal((await record('customers', buyer.id)).creditBalancePaise, -1050);
       await visit('customers');
@@ -652,6 +659,9 @@ test(
       const report = await observe('/reports', () => choose('Date range', 'Today'), 'GET');
       assert.equal(report.salesPaise, 1050);
       assert.equal(report.salesGstPaise, 50);
+      assert.equal(report.salesCount, 2);
+      assert.equal(report.salesReturnsPaise, 1050);
+      assert.equal(report.purchaseReturnsPaise, 1680);
       assert.equal(report.purchasesPaise, 1680);
       await click('GST / HSN Summary');
       await visible('HSN 123 (5% GST)');
@@ -911,12 +921,14 @@ test(
       );
       assert.equal(Number(daily.total), 5415);
       await visible('₹54.15');
-      await visible('4 bill(s) today');
+      assert.equal(Number(daily.n), 4);
+      assert.equal((await read('SELECT id FROM sales')).length, 5);
+      await visible('5 invoices issued today');
       await page.getByText("Today's Sales", { exact: true }).click();
       await page.waitForURL('**/sales');
       await field('Search sales').waitFor();
       await visible(single.invoiceNumber);
-      console.log('PASS daily dashboard 4 bills, 5415 paise, sales history handoff');
+      console.log('PASS daily dashboard 5 issued, 4 active, net 5415 paise, sales history handoff');
 
       await visit('inventory');
       const addItem = async (name) => {

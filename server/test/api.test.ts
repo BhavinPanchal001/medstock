@@ -626,6 +626,34 @@ test('dated cash refund, receipt cost, and partial refunds into blocked stock', 
   assert.equal(x.costPaise+y.costPaise, sold.totalCostPaise);
   await call(path, part(1,2), 409);
   assert.equal((await call(batch)).returnedToSupplier, true);
+  assert.equal((await call('/locations?batchId=' + a.items[0].batchId + '&sectionCode=C-02-01'))[0].quantityBaseUnits,3);
+  await call('/stock/transfer', { batchId:a.items[0].batchId, quantityBaseUnits:1,
+    fromSectionCode:'C-02-01', toSectionCode:sectionCode }, 409);
   assert.deepEqual(await call('/medicines/' + medicine.id + '/eligible'), []);
   assert.equal((await day(today())).cashBalancePaise, now.cashBalancePaise);
+});
+
+test('free-only purchase return and refund of a sale issued on an earlier business day', async () => {
+  const { purchase, medicine, supplier } = await fixture();
+  const receipt = await call('/purchases', purchase);
+  const free = await call('/purchases/' + receipt.id + '/return', {
+    ...reason, lines:[{lineIndex:0,quantity:0,freePacks:1}],
+  });
+  assert.equal(free.returns[0].amountPaise, 0);
+  assert.equal(free.returns[0].gstPaise, 0);
+  assert.equal((await call('/suppliers/' + supplier.id)).outstandingPaise, receipt.totalPaise);
+  const sale = await call('/sales', bill(medicine.id));
+  // Simulate a previous business day only inside this test's disposable schema.
+  await pool.query("UPDATE sales SET data=jsonb_set(data,'{createdAt}',to_jsonb($1::text)) WHERE id=$2",
+    ['2025-12-31T19:00:00Z',sale.id]);
+  const old = '/reports?from=2026-01-01&to=2026-01-01';
+  const now = '/reports?from=' + today() + '&to=' + today();
+  const before = await call(old), current = await call(now);
+  await call('/sales/' + sale.id + '/return', reason);
+  assert.equal((await call(old)).salesPaise, before.salesPaise);
+  const after = await call(now);
+  assert.equal(after.salesPaise - current.salesPaise,-1050);
+  assert.equal(after.cashBalancePaise - current.cashBalancePaise,-1050);
+  assert.equal(after.salesGstPaise - current.salesGstPaise,-50);
+  assert.equal(after.profitPaise - current.profitPaise,-sale.totalPaise + sale.gstPaise + sale.totalCostPaise);
 });
