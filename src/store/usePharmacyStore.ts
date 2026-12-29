@@ -132,7 +132,7 @@ interface PharmacyStoreState {
     items: SaleItem[];
     discountPaise: number;
   }) => Promise<SaleInvoice>;
-  returnSaleInvoice: (invoiceId: string, reason: string, lines: ReturnSelection[], expectedReturns: number) => Promise<void>;
+  returnSaleInvoice: (invoiceId: string, reason: string, lines?: ReturnSelection[], expectedReturns?: number) => Promise<void>;
   recordPurchase: (params: {
     supplierId: string;
     invoiceNumber: string;
@@ -143,7 +143,7 @@ interface PharmacyStoreState {
     roundOffPaise?: number;
     reconciliation?: PurchaseReconciliation;
   }) => Promise<PurchaseInvoice>;
-  returnPurchaseInvoice: (purchaseId: string, reason: string, lines: ReturnSelection[], expectedReturns: number) => Promise<void>;
+  returnPurchaseInvoice: (purchaseId: string, reason: string, lines?: ReturnSelection[], expectedReturns?: number) => Promise<void>;
   adjustStock: (params: {
     batchId: string;
     sectionCode: string;
@@ -303,14 +303,14 @@ export const usePharmacyStore = create<PharmacyStoreState>((set, get) => ({
         discountPercent,
       })),
     }),
-  returnSaleInvoice: (id, reason, lines, expectedReturns) => save('/sales/' + id + '/return', { reason, lines, expectedReturns }),
+  returnSaleInvoice: (id, reason, lines, expectedReturns) => save('/sales/' + id + '/return', lines ? { reason, lines, expectedReturns } : { reason }),
   recordPurchase: async (input) => {
     await draftQueue;
     const receipt = await save<PurchaseInvoice>('/purchases', { ...input, draftId: purchaseDraft?.id });
     purchaseDraft = undefined;
     return receipt;
   },
-  returnPurchaseInvoice: (id, reason, lines, expectedReturns) => save('/purchases/' + id + '/return', { reason, lines, expectedReturns }),
+  returnPurchaseInvoice: (id, reason, lines, expectedReturns) => save('/purchases/' + id + '/return', lines ? { reason, lines, expectedReturns } : { reason }),
   addOpeningStock: (entry) => save('/stock/opening', entry),
   importStockItems: (entries) => save('/stock/import', { entries }),
   adjustStock: (data) => save('/stock/adjust', data),

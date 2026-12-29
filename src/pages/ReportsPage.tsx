@@ -101,8 +101,8 @@ export function ReportsPage() {
           <div id="report-values">
             {reportType === 'Sales & Profit' && (
               <>
-                {metricRow('Invoices issued', `${data.salesCount}`)}
-                {metricRow('Sales returns', formatPaise(data.salesReturnsPaise))}
+                {metricRow(data.salesReturnsPaise == null ? 'Active invoices' : 'Invoices issued', `${data.salesCount}`)}
+                {data.salesReturnsPaise != null && metricRow('Sales returns', formatPaise(data.salesReturnsPaise))}
                 {metricRow('Net sales', formatPaise(data.salesPaise))}
                 {metricRow('Gross Profit', formatPaise(data.profitPaise))}
                 {metricRow('GST Collected', formatPaise(data.salesGstPaise))}
@@ -111,9 +111,9 @@ export function ReportsPage() {
             {reportType === 'Purchases' && (
               <>
                 {metricRow('Purchase Bills', `${data.purchasesCount}`)}
-                {metricRow('Purchase returns', formatPaise(data.purchaseReturnsPaise))}
+                {data.purchaseReturnsPaise != null && metricRow('Purchase returns', formatPaise(data.purchaseReturnsPaise))}
                 {metricRow('Net purchases', formatPaise(data.purchasesPaise))}
-                {metricRow('Return cost variance', formatPaise(data.purchaseVariancePaise))}
+                {data.purchaseVariancePaise != null && metricRow('Return cost variance', formatPaise(data.purchaseVariancePaise))}
               </>
             )}
             {reportType === 'Stock Valuation' && (

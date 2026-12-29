@@ -79,12 +79,20 @@ test(
     // With a separate Vite build, exercise the same cross-origin boundary as static hosting.
     const port = Number(process.env.TEST_API_PORT || 0);
     const backend = port ? express() : app;
+    let legacyResponse = false;
     let lostKey,
       dropExpense = false,
       delayRead = false,
       dropHold = false,
       firstHoldKey;
     backend.use((req, res, next) => {
+      if (legacyResponse && req.method === 'GET' && req.path === '/api/workspace') {
+        const json = res.json.bind(res);
+        res.json = data => { delete data.invoiceReturns; return json(data); };
+      }
+      if (legacyResponse && req.method === 'POST' && req.path.endsWith('/return')) {
+        res.once('finish', () => assert.deepEqual(req.body, {reason:'Test reversal'}));
+      }
       if (delayRead && req.method === 'GET' && req.path === '/api/workspace') {
         delayRead = false;
         setTimeout(next, 800);
@@ -382,6 +390,13 @@ test(
         await observe('/' + kind + '/' + id + '/return', () => click('Confirm return'), 'POST', status);
         assert.equal((await record(kind, id)).isReturned, status === 200);
       }
+      legacyResponse = true;
+      await visit('purchases/returns?invoice=' + receipt.id);
+      await visible('This server supports whole invoices only');
+      assert.equal(await btn('Clear quantities').count(),0);
+      await reverse('purchases', receipt.id, 409);
+      legacyResponse = false;
+      console.log('PASS legacy full-invoice request and quantity controls hidden');
       await reverse('purchases', receipt.id, 409);
       await page.setViewportSize({width:390,height:844});
       await visit('sales/returns?invoice=' + sale.id);

@@ -307,7 +307,7 @@ export function createApp(pool: pg.Pool) {
     };
   };
   get('/snapshot', ['owner'], readWorkspace);
-  get('/workspace', [], async (ctx) => ({ ...(await readWorkspace(ctx)), activeStaffId: ctx.user.id }));
+  get('/workspace', [], async (ctx) => ({ ...(await readWorkspace(ctx)), activeStaffId: ctx.user.id, invoiceReturns: 2 }));
   post('/staff', ['owner'], ({ db, body }) => editStaff(db, s.staff.parse(body)));
   put('/staff/:id', ['owner'], ({ db, id, body }) => editStaff(db, s.staff.parse(body), id));
   post('/medicines', ['inventoryAdjust', 'purchases'], ({ db, body }) => stock.medicine(db, body));

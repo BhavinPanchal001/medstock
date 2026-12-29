@@ -36,6 +36,7 @@ function InvoiceReturn({ type }: { type: 'sales' | 'purchases' }) {
   const [query, setQuery] = useState('');
   const isSale = type === 'sales';
   const title = isSale ? 'Sales Returns' : 'Purchase Returns';
+  const supportsPartial = snapshot.invoiceReturns === 2;
   const returnType = isSale ? 'saleReturn' : 'purchaseReturn';
   const stockEffect = isSale
     ? `Returned units go to review shelf ${REVIEW_SECTION} for inspection. Batches already sent to the supplier stay blocked from resale.`
@@ -85,8 +86,10 @@ function InvoiceReturn({ type }: { type: 'sales' | 'purchases' }) {
   }).sort((first, second) => second.returnedAt.localeCompare(first.returnedAt));
 
   async function saveReturn(invoiceId: string, reason: string, lines: ReturnSelection[], expected: number) {
-    if (isSale) await returnSale(invoiceId, reason, lines, expected);
-    else await returnPurchase(invoiceId, reason, lines, expected);
+    const post = isSale ? returnSale : returnPurchase;
+    if (supportsPartial) await post(invoiceId, reason, lines, expected);
+    else if (expected === 0) await post(invoiceId, reason);
+    else throw Error('This invoice needs the updated returns service.');
   }
 
   const returnLink = (invoiceId: string) => `${basePath}/returns?${new URLSearchParams({ invoice: invoiceId })}#return-details`;
@@ -96,7 +99,9 @@ function InvoiceReturn({ type }: { type: 'sales' | 'purchases' }) {
       <Link className={`inline-flex items-center gap-1 ${linkClass}`} to={basePath}>
         <ArrowLeft className="size-4" aria-hidden="true" /> Back to {type}
       </Link>
-      <SectionHeader title={title} subtitle="Return the remaining invoice or choose individual quantities. Set untouched lines to zero." />
+      <SectionHeader title={title} subtitle={supportsPartial
+        ? 'Return the remaining invoice or choose individual quantities. Set untouched lines to zero.'
+        : 'This server supports whole invoices only. A return reverses every line on the original invoice.'} />
       <Card className="space-y-3 p-4 sm:p-5">
         <h3 className="font-bold">Find an invoice to return</h3>
         <div className="grid gap-3 sm:grid-cols-2">
@@ -129,7 +134,8 @@ function InvoiceReturn({ type }: { type: 'sales' | 'purchases' }) {
 
       {invoice && (invoice.isReturned || matchesInvoice(invoice, search)) && (
         <ReturnDetails
-          key={invoice.id + ":" + (invoice.returns?.length ?? 0)}
+          supportsPartial={supportsPartial}
+          key={[invoice.id, invoice.returns?.length ?? 0, supportsPartial].join(':')}
           invoice={invoice}
           invoiceLink={`${basePath}/${encodeURIComponent(invoice.id)}`}
           stockEffect={stockEffect}
@@ -162,9 +168,10 @@ function InvoiceReturn({ type }: { type: 'sales' | 'purchases' }) {
   );
 }
 
-function ReturnDetails({ invoice, invoiceLink, stockEffect, movements, medicineIds, onReturn }: {
+function ReturnDetails({ supportsPartial, invoice, invoiceLink, stockEffect, movements, medicineIds, onReturn }: {
   invoice: ReturnInvoice;
   invoiceLink: string;
+  supportsPartial: boolean;
   stockEffect: string;
   movements: StockMovement[];
   medicineIds: Set<string>;
@@ -199,7 +206,8 @@ function ReturnDetails({ invoice, invoiceLink, stockEffect, movements, medicineI
     ? 'Return reason must be 250 characters or fewer.'
     : normalizedReason.includes('\0') ? 'Remove invalid characters from the return reason.' : '';
   const validReason = normalizedReason.length > 0 && !reasonError;
-  const canReturn = !invoice.isReturned && invoice.items.length > 0;
+  const incompatible = !supportsPartial && !!invoice.returns?.length;
+  const canReturn = !invoice.isReturned && invoice.items.length > 0 && !incompatible;
 
   useEffect(() => {
     if (hash === '#return-details') detailsHeading.current?.focus();
@@ -239,7 +247,7 @@ function ReturnDetails({ invoice, invoiceLink, stockEffect, movements, medicineI
         </div>
         <Link className={linkClass} to={invoiceLink}>Open original invoice</Link>
       </div>
-      {canReturn && !reviewing && <div className="flex flex-wrap gap-2">
+      {supportsPartial && canReturn && !reviewing && <div className="flex flex-wrap gap-2">
         <Button type="button" variant="outline" onClick={() => setQuantities(remaining)}>All remaining</Button>
         <Button type="button" variant="outline" onClick={() => setQuantities(remaining.map(q => ({...q, quantity: 0, freePacks: 0})))}>Clear quantities</Button>
       </div>}
@@ -265,7 +273,7 @@ function ReturnDetails({ invoice, invoiceLink, stockEffect, movements, medicineI
                     : `Original receiving shelf ${item.sectionCode}`}
                 </div>
               </div>
-              {canReturn && <div className="flex flex-wrap gap-3">
+              {supportsPartial && canReturn && <div className="flex flex-wrap gap-3">
                 {(['quantity','freePacks'] as const).map(key => {
                   const limit = remaining[index][key];
                   if (!limit) return null;
@@ -304,14 +312,14 @@ function ReturnDetails({ invoice, invoiceLink, stockEffect, movements, medicineI
       {invoice.isReturned && !invoice.returns?.length && <p className="wrap-break-word text-sm text-slate-700">
         <strong>Return reason</strong> · {invoice.returnReason || 'No reason recorded'}
       </p>}
-      {!invoice.isReturned && !canReturn && <p className="text-sm text-slate-600">This invoice has no items to return.</p>}
+      {!invoice.isReturned && !canReturn && <p className="text-sm text-slate-600">{incompatible ? 'This invoice needs the updated returns service.' : 'This invoice has no items to return.'}</p>}
       {canReturn && (
         <form onSubmit={submit} className="space-y-3">
           <p className="text-sm text-slate-600">{stockEffect}</p>
           {quantityError && <p role="alert" className="text-sm text-red-700">{quantityError}</p>}
           {preview && <div className="rounded-lg bg-teal-50 p-3 text-sm">
             <strong>{settlement} · {formatPaise(preview.amountPaise,true)}</strong>
-            <p>{preview.complete ? 'All remaining quantities' : 'Partial return'} · GST {formatPaise(preview.gstPaise,true)}</p>
+            <p>{!supportsPartial ? 'Entire invoice' : preview.complete ? 'All remaining quantities' : 'Partial return'} · GST {formatPaise(preview.gstPaise,true)}</p>
             {method !== 'credit' && <p>Record only after arranging the refund. MedStock does not transfer funds.</p>}
           </div>}
           <Input label="Return reason" required readOnly={reviewing} value={reason}
@@ -321,7 +329,7 @@ function ReturnDetails({ invoice, invoiceLink, stockEffect, movements, medicineI
             {reasonError}
           </p>}
           {reviewing && <p role="status" className="text-sm font-semibold text-slate-800">
-            Confirm the selected quantities on invoice {invoice.invoiceNumber}.
+            {supportsPartial ? 'Confirm the selected quantities on invoice' : 'Confirm the full reversal of invoice'} {invoice.invoiceNumber}.
           </p>}
           {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
           <div className="flex flex-wrap gap-2">

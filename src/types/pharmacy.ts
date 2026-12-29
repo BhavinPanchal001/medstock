@@ -312,6 +312,7 @@ export interface AppSettings {
 }
 
 export interface PharmacyDatabaseSnapshot {
+  invoiceReturns?: number;
   storeProfile: StoreProfile;
   settings: AppSettings;
   staff: StaffMember[];
