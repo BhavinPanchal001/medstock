@@ -39,6 +39,7 @@ jobs:
         env:
           VITE_API_URL: https://p01--medstock-api--m5gv6ktzs6vj.code.run/api
         run: |
+          sed -i "s|</head>|<meta name=\"medstock-revision\" content=\"$GITHUB_SHA\" /></head>|" index.html
           npm run build
           grep -Fq "$VITE_API_URL" dist/assets/*.js
 
@@ -63,3 +64,23 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+
+  live-chrome:
+    if: github.ref == 'refs/heads/feature/medstock-node-postgres'
+    needs: deploy
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci --prefix server
+      - name: Check public staff and Super Admin routes in Google Chrome
+        run: |
+          export BROWSER_BIN="$(command -v google-chrome)"
+          node server/test/live-smoke.mjs

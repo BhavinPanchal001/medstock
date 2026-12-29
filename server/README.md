@@ -38,7 +38,7 @@ The exact input contracts are in [schema.ts](src/schema.ts). [Integration tests]
 | Counts and transfers | POST /stock/adjust and /stock/transfer. Include expectedQuantityBaseUnits to detect stale counts. |
 | Expiry | POST /batches/:id/quarantine or /batches/:id/supplier-return with a reason |
 | Purchasing and POS | POST /purchases or /sales. GET the collection or /:id for a printable invoice. |
-| Full invoice reversals | POST /purchases/:id/return or /sales/:id/return with a reason. GET the collection with ?isReturned=true for history. |
+| Invoice returns | POST /purchases/:id/return or /sales/:id/return. Read the invoice’s returns array for partial and full history. The isReturned flag indicates completion. |
 | Settlements | POST /customers/:id/payments or /suppliers/:id/payments with amountPaise and paymentMethod. GET /payments. |
 | Expenses | GET or POST /expenses |
 | Held bills and purchase drafts | GET or POST /drafts, PUT or DELETE /drafts/:id. Input includes kind (bill or purchase), label and payload. Drafts are staff-specific. Delete returns the saved draft. |
@@ -90,7 +90,25 @@ Post to `/sales` to sell one strip for 1,050 paise, leaving 100 units.
 - Purchase terms default to credit. Set cash explicitly for immediate settlement. Enter purchase cost per invoiced pack and selling price and MRP per standard pack. Use one line per shelf. An optional draftId consumes the matching purchase draft only if receipt commits. GST is added to the discounted purchase base. Reconciliation validates printed totals before commit.
 - The server calculates sales using batch rates. Loose means one base unit, strip means one standard pack and pack means one box. Each line must fit on one shelf. Split across lines for multiple shelves. Omit batch and section for earliest eligible expiry or supply both to choose manually. Available stock excludes expired, returned, quarantined and review stock.
 - As in the UI, sales GST is included in line prices after line discounts. The whole-invoice discount reduces the final bill after line GST. Have these reporting rules reviewed before using them for tax filing.
-- Full sale returns enter C-02-01 for review. Transfer inspected units to a selling shelf to release them. Full purchase reversals require sufficient units at every original shelf. A negative party balance after a paid credit invoice is reversed represents credit owed. Payments record settlements only. They do not move money. Expiry returns remove remaining units without automatically issuing a financial credit note.
+- Sales returns enter review shelf C-02-01. Only inspected units from an eligible batch may be transferred to a selling shelf. A late customer return after a supplier return stays locked in review, contributes to physical quantity only and cannot be transferred or sold. Purchase returns require sufficient stock on each receiving shelf. Expiry returns remove stock without automatically issuing a financial credit note.
+
+### Invoice returns and rollout
+
+The updated API advertises `invoiceReturns: 2` on GET /health and GET /api/workspace. Until the workspace advertises support, the client offers only explicit whole-invoice reversals for untouched invoices. Reload after changing the service version. If reverting a release after partial returns, pause return processing until the compatible service is back. Older servers do not track partial quantities.
+
+Send a reason (1–250 characters), the number of previous returns as `expectedReturns`, and selected lines. Use zero-based invoice line numbers. For example, to return four base units from the first line of a sale, POST to /api/sales/:id/return with a unique Idempotency-Key and this body.
+
+```json
+{"reason":"Customer returned four units","expectedReturns":0,"lines":[{"lineIndex":0,"quantity":4}]}
+```
+
+For purchases, quantity counts paid packs in the invoiced unit. Use freePacks for the free portion. Omit unselected lines. Set quantity to zero to return only free packs. For a retry use the same body and key. A stale count or completed invoice returns 409. Requests containing only a reason are supported for untouched invoices. No request moves external funds.
+
+Amounts, GST and costs are apportioned from the original invoice using cumulative rounding. Reports show the original transaction on its issue date and the reversal on the return date in India. Cash, card and UPI use the original method. Credit invoices adjust the party balance, which can become negative after settlement. Legacy returns without dated entries keep their previous net treatment. A purchase reversal removes the receipt’s cost and recalculates the remaining batch rate. Rounding or unallocated value is recorded as a signed variance.
+
+### Deploying the API image
+
+On the feature branch a commit containing `[package-api]` runs the release candidate workflow. It builds a Linux image, rehearses an upgrade on disposable PostgreSQL and uploads a ZIP containing a Docker tar and SHA256SUMS. Extract it and verify with `sha256sum -c SHA256SUMS`. In the Northflank Default project, open Images → Import image → Upload archive. Choose the tar, image name medstock-api and the version tag from its filename. Once Ready, use Deploy on the existing medstock-api service and select that project image. Retain the current database, environment, ports and previous image. Verify a healthy instance and both version indicators before processing partial returns.
 - Gemini processing is optional. Keep keys off the frontend and use synthetic or redacted test invoices. Scans are suggestions only. A purchase must be reviewed and posted explicitly.
 - The demo reset control does not modify PostgreSQL.
 
