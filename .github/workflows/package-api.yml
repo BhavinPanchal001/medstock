@@ -1,0 +1,66 @@
+name: MedStock API release candidate
+on:
+  push:
+    branches: [feature/medstock-node-postgres]
+jobs:
+  package:
+    if: contains(github.event.head_commit.message, '[package-api]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: temporary-test-db
+          POSTGRES_DB: medstock
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: d1379e54e9f8da5f6538b486eca7030433d9a1c2
+          path: previous
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Build current production client and both API versions
+        run: |
+          npm ci
+          npm ci --prefix server
+          VITE_API_URL=http://127.0.0.1:18119/api npm run build
+          docker build -t medstock-api:previous previous/server
+          docker build --label org.opencontainers.image.revision="$GITHUB_SHA" -t "medstock-api:v${GITHUB_SHA:0:7}" server
+      - name: Exercise the upgrade in Chrome using only disposable data
+        run: |
+          set -euo pipefail
+          export OWNER_PHONE=9000000091
+          export OWNER_PASSWORD="$(openssl rand -hex 16)"
+          export SUPER_ADMIN_EMAIL=qa@example.test
+          export SUPER_ADMIN_PASSWORD="$(openssl rand -hex 16)"
+          export BROWSER_BIN="$(command -v google-chrome)"
+          "$BROWSER_BIN" --version
+          tag="v${GITHUB_SHA:0:7}"
+          for image in previous "$tag"; do
+            docker run -d --network host --name medstock-qa \
+              -e PORT=18119 -e ALLOWED_ORIGINS=http://127.0.0.1:18118 \
+              -e DATABASE_URL=postgres://postgres:temporary-test-db@127.0.0.1:5432/medstock \
+              -e OWNER_PHONE -e OWNER_PASSWORD -e SUPER_ADMIN_EMAIL -e SUPER_ADMIN_PASSWORD "medstock-api:$image"
+            curl -fsS --retry 12 --retry-connrefused --retry-delay 2 http://127.0.0.1:18119/health || { docker logs medstock-qa; exit 1; }
+            node server/test/release-smoke.mjs "$image"
+            docker stop medstock-qa && docker rm medstock-qa
+          done
+          docker save -o "medstock-api-$tag.tar" "medstock-api:$tag"
+          sha256sum "medstock-api-$tag.tar" > SHA256SUMS
+          echo "tag=$tag" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: medstock-api-${{ env.tag }}
+          path: |
+            medstock-api-*.tar
+            SHA256SUMS
+          if-no-files-found: error
+          retention-days: 14
