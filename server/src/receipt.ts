@@ -75,14 +75,54 @@ export function receiptText({ profile, settings, invoice }: Receipt) {
   line('Customer: ' + inv.customerName);
   line('Cashier: ' + inv.cashierName);
   rule();
+  const is58 = width === 32;
+  const cols = is58
+    ? { qty: 12, unit: 0, rate: 9, amt: 11 }
+    : { qty: 8, unit: 16, rate: 12, amt: 12 };
+  line('Item Name');
+  lines.push(
+    is58
+      ? 'Qty'.padEnd(cols.qty) + 'Rate'.padStart(cols.rate) + 'Amt'.padStart(cols.amt)
+      : 'Qty'.padEnd(cols.qty) +
+          'Unit'.padEnd(cols.unit) +
+          'Rate'.padStart(cols.rate) +
+          'Amt'.padStart(cols.amt),
+  );
+  rule();
   for (const item of inv.items) {
     line(item.medicineName);
     line('Batch ' + item.batchNumber);
     if (item.discountPercent) line('Discount ' + item.discountPercent + '%');
-    amount(
-      item.quantity + ' ' + item.unitLabel + ' x ' + money(item.unitPricePaise),
-      item.lineTotalPaise,
-    );
+    const rate = money(item.unitPricePaise);
+    const amt = money(item.lineTotalPaise);
+    if (is58) {
+      const qtyUnit = (item.quantity + ' ' + item.unitLabel).replace(/\p{Cc}/gu, ' ').trim();
+      if (qtyUnit.length >= cols.qty || rate.length >= cols.rate || amt.length >= cols.amt) {
+        line(qtyUnit);
+        lines.push((rate.padStart(cols.rate) + amt.padStart(cols.amt)).padStart(width));
+      } else {
+        lines.push(qtyUnit.padEnd(cols.qty) + rate.padStart(cols.rate) + amt.padStart(cols.amt));
+      }
+    } else {
+      const qty = String(item.quantity);
+      const unit = item.unitLabel.replace(/\p{Cc}/gu, ' ').trim();
+      if (
+        qty.length >= cols.qty ||
+        unit.length >= cols.unit ||
+        rate.length >= cols.rate ||
+        amt.length >= cols.amt
+      ) {
+        line(qty + ' ' + unit);
+        lines.push((rate.padStart(cols.rate) + amt.padStart(cols.amt)).padStart(width));
+      } else {
+        lines.push(
+          qty.padEnd(cols.qty) +
+            unit.padEnd(cols.unit) +
+            rate.padStart(cols.rate) +
+            amt.padStart(cols.amt),
+        );
+      }
+    }
   }
   rule();
   if (settings.printGstBreakup) amount('GST included', inv.gstPaise);
@@ -95,5 +135,5 @@ export function receiptText({ profile, settings, invoice }: Receipt) {
 export function escPos(receipt: Receipt) {
   const text = receiptText(receipt);
   if (/[^\x20-\x7e\n]/u.test(text)) throw Error('Use browser printing for non-ASCII receipt text.');
-  return new TextEncoder().encode('\x1b@\x1bM\x00' + text + '\n\n\n\n\x1dV\x00');
+  return new TextEncoder().encode('\x1b@\x1bM\x00' + text + '\n\n\n\n\n\n\x1dV\x00');
 }

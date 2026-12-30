@@ -106,7 +106,7 @@
   body:has(#counter-receipt) > :not(#counter-receipt) {
     display: none !important;
   }
-  #counter-receipt { display: block; margin: 0; }
+  #counter-receipt { display: block; margin: 0; padding-bottom: 12mm; }
 }
 
 /* Dark Mode Palette Overrides */
