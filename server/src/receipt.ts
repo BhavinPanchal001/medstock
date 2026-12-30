@@ -77,52 +77,60 @@ export function receiptText({ profile, settings, invoice }: Receipt) {
   rule();
   const is58 = width === 32;
   const cols = is58
-    ? { qty: 12, unit: 0, rate: 9, amt: 11 }
-    : { qty: 8, unit: 16, rate: 12, amt: 12 };
-  line('Item Name');
+    ? { item: 12, qty: 4, unit: 0, rate: 8, amt: 8 }
+    : { item: 18, qty: 4, unit: 7, rate: 9, amt: 9 };
   lines.push(
     is58
-      ? 'Qty'.padEnd(cols.qty) + 'Rate'.padStart(cols.rate) + 'Amt'.padStart(cols.amt)
-      : 'Qty'.padEnd(cols.qty) +
+      ? 'Item'.padEnd(cols.item) +
+          'Qty'.padStart(cols.qty) +
+          'Rate'.padStart(cols.rate) +
+          'Amt'.padStart(cols.amt)
+      : 'Item'.padEnd(cols.item) +
+          'Qty'.padStart(cols.qty) +
+          ' ' +
           'Unit'.padEnd(cols.unit) +
           'Rate'.padStart(cols.rate) +
           'Amt'.padStart(cols.amt),
   );
   rule();
   for (const item of inv.items) {
-    line(item.medicineName);
-    line('Batch ' + item.batchNumber);
-    if (item.discountPercent) line('Discount ' + item.discountPercent + '%');
+    const clean = (v: string) => v.replace(/\p{Cc}/gu, ' ').trim();
+    const name = clean(item.medicineName);
+    const unit = clean(item.unitLabel);
+    const qty = String(item.quantity);
     const rate = money(item.unitPricePaise);
     const amt = money(item.lineTotalPaise);
-    if (is58) {
-      const qtyUnit = (item.quantity + ' ' + item.unitLabel).replace(/\p{Cc}/gu, ' ').trim();
-      if (qtyUnit.length >= cols.qty || rate.length >= cols.rate || amt.length >= cols.amt) {
-        line(qtyUnit);
-        lines.push((rate.padStart(cols.rate) + amt.padStart(cols.amt)).padStart(width));
-      } else {
-        lines.push(qtyUnit.padEnd(cols.qty) + rate.padStart(cols.rate) + amt.padStart(cols.amt));
-      }
+    const fitsCols =
+      qty.length < cols.qty &&
+      (is58 || unit.length < cols.unit) &&
+      rate.length < cols.rate &&
+      amt.length < cols.amt;
+    const nums = is58
+      ? qty.padStart(cols.qty) + rate.padStart(cols.rate) + amt.padStart(cols.amt)
+      : qty.padStart(cols.qty) +
+        ' ' +
+        unit.padEnd(cols.unit) +
+        rate.padStart(cols.rate) +
+        amt.padStart(cols.amt);
+    if (fitsCols && name.length < cols.item) {
+      lines.push(name.padEnd(cols.item) + nums);
     } else {
-      const qty = String(item.quantity);
-      const unit = item.unitLabel.replace(/\p{Cc}/gu, ' ').trim();
-      if (
-        qty.length >= cols.qty ||
-        unit.length >= cols.unit ||
-        rate.length >= cols.rate ||
-        amt.length >= cols.amt
-      ) {
-        line(qty + ' ' + unit);
-        lines.push((rate.padStart(cols.rate) + amt.padStart(cols.amt)).padStart(width));
+      line(name);
+      if (fitsCols) {
+        lines.push(' '.repeat(cols.item) + nums);
       } else {
-        lines.push(
-          qty.padEnd(cols.qty) +
-            unit.padEnd(cols.unit) +
-            rate.padStart(cols.rate) +
-            amt.padStart(cols.amt),
-        );
+        line(qty + ' ' + unit + ' x ' + rate);
+        lines.push(amt.padStart(width));
       }
     }
+    const meta = [
+      'Batch ' + clean(item.batchNumber),
+      is58 && unit ? unit : '',
+      item.discountPercent ? 'Disc ' + item.discountPercent + '%' : '',
+    ]
+      .filter(Boolean)
+      .join(' | ');
+    line('  ' + meta);
   }
   rule();
   if (settings.printGstBreakup) amount('GST included', inv.gstPaise);
