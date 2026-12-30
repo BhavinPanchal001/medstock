@@ -90,8 +90,8 @@
 .thermal-paper {
   box-sizing: border-box;
   width: 80mm;
-  padding: 3mm;
-  font: 9.35px/1.45 monospace;
+  padding: 3mm 3mm 3mm 6mm;
+  font: 8.8px/1.45 monospace;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   background: white !important;
@@ -99,14 +99,16 @@
 }
 .thermal-paper[data-width='58mm'] {
   width: 58mm;
-  font-size: 10px;
+  padding: 3mm 3mm 3mm 5mm;
+  font-size: 9.2px;
 }
 #counter-receipt { display: none; }
 @media print {
   body:has(#counter-receipt) > :not(#counter-receipt) {
     display: none !important;
   }
-  #counter-receipt { display: block; margin: 0; padding-bottom: 12mm; }
+  #counter-receipt { display: block; margin: 0; padding: 3mm 3mm 12mm 6mm; }
+  #counter-receipt[data-width='58mm'] { padding: 3mm 3mm 12mm 5mm; }
 }
 
 /* Dark Mode Palette Overrides */
